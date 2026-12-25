@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,16 +59,30 @@ fun PracticeScreen(
     val engine = remember(prepared) { PracticeEngine(prepared) }
     var snapshot by remember(engine) { mutableStateOf(engine.snapshot()) }
     var handFilter by remember(engine) { mutableStateOf(PracticeHandFilter.BOTH) }
-    var repeatBar by remember(engine) { mutableStateOf(false) }
+    var isSelectingLoop by remember(engine) { mutableStateOf(false) }
+    var pendingLoopRange by remember(engine) { mutableStateOf<IntRange?>(null) }
 
-    val allMeasureNumbers = remember(prepared) {
-        prepared.steps.map { it.measureNumber }.distinct()
+    val activeLoopRange: IntRange? = run {
+        val s = snapshot.loopStartMeasure
+        val e = snapshot.loopEndMeasure
+        if (s != null && e != null && s <= e) s..e else null
     }
 
     fun jumpToMeasure(measureNum: Int) {
         val idx = engine.steps().indexOfFirst { it.measureNumber == measureNum }
         if (idx >= 0) engine.jumpToStep(idx)
         snapshot = engine.snapshot()
+    }
+
+    fun handleMeasureTap(tappedMeasure: Int) {
+        val current = pendingLoopRange
+        pendingLoopRange = when {
+            current == null -> tappedMeasure..tappedMeasure
+            current.first == current.last && tappedMeasure != current.first -> {
+                minOf(current.first, tappedMeasure)..maxOf(current.first, tappedMeasure)
+            }
+            else -> tappedMeasure..tappedMeasure
+        }
     }
 
     // Subscribe to live MIDI NoteOn / NoteOff events to drive wait-for-note verification.
@@ -149,9 +165,9 @@ fun PracticeScreen(
                             onClick = {
                                 handFilter = option
                                 engine.setHandFilter(option)
-                                if (repeatBar) {
-                                    val bar = engine.snapshot().currentMeasure
-                                    engine.setMeasureLoop(bar, bar)
+                                val loop = activeLoopRange
+                                if (loop != null) {
+                                    engine.setMeasureLoop(loop.first, loop.last)
                                 }
                                 snapshot = engine.snapshot()
                             },
@@ -164,57 +180,82 @@ fun PracticeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
-                        selected = repeatBar,
-                        onClick = {
-                            val currentBar = snapshot.currentMeasure
-                            if (repeatBar) {
-                                repeatBar = false
+                    if (isSelectingLoop) {
+                        val rangeLabel = pendingLoopRange?.let { r ->
+                            if (r.first == r.last) "Bar ${r.first}" else "Bars ${r.first}–${r.last}"
+                        } ?: "Tap bars on sheet"
+                        Text(
+                            text = rangeLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFFF0C35E),
+                        )
+                        Button(
+                            onClick = {
+                                val r = pendingLoopRange
+                                if (r != null) {
+                                    engine.setMeasureLoop(r.first, r.last)
+                                    snapshot = engine.snapshot()
+                                }
+                                isSelectingLoop = false
+                            },
+                            enabled = pendingLoopRange != null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF5BD187),
+                                contentColor = Color(0xFF0A1A12),
+                            ),
+                        ) {
+                            Text("Confirm")
+                        }
+                        OutlinedButton(onClick = {
+                            isSelectingLoop = false
+                            pendingLoopRange = null
+                        }) {
+                            Text("Cancel")
+                        }
+                    } else {
+                        FilterChip(
+                            selected = activeLoopRange != null,
+                            onClick = {
+                                // Start bar-selection mode pre-highlighted with active loop or current bar.
+                                pendingLoopRange = activeLoopRange ?: (snapshot.currentMeasure..snapshot.currentMeasure)
+                                isSelectingLoop = true
+                            },
+                            label = {
+                                Text(
+                                    activeLoopRange?.let { r ->
+                                        if (r.first == r.last) "Loop: Bar ${r.first}" else "Loop: ${r.first}–${r.last}"
+                                    } ?: "Repeat Bars",
+                                )
+                            },
+                        )
+                        if (activeLoopRange != null) {
+                            TextButton(onClick = {
+                                val currentBar = snapshot.currentMeasure
                                 engine.setMeasureLoop(null, null)
+                                pendingLoopRange = null
                                 jumpToMeasure(currentBar)
-                            } else {
-                                repeatBar = true
-                                engine.setMeasureLoop(currentBar, currentBar)
-                                snapshot = engine.snapshot()
+                            }) {
+                                Text("Clear", color = Color(0xFFE09F9F))
                             }
-                        },
-                        label = { Text(if (repeatBar) "Repeating Bar ${snapshot.currentMeasure}" else "Repeat Bar") },
-                    )
-                    OutlinedButton(onClick = {
-                        if (repeatBar) {
-                            val curPos = allMeasureNumbers.indexOf(snapshot.currentMeasure)
-                            if (curPos > 0) {
-                                val target = allMeasureNumbers[curPos - 1]
-                                engine.setMeasureLoop(target, target)
-                                snapshot = engine.snapshot()
-                            }
-                        } else {
+                        }
+                        OutlinedButton(onClick = {
                             engine.previousMeasure()
                             snapshot = engine.snapshot()
+                        }) {
+                            Text("Prev Bar")
                         }
-                    }) {
-                        Text("Prev Bar")
-                    }
-                    OutlinedButton(onClick = {
-                        if (repeatBar) {
-                            val curPos = allMeasureNumbers.indexOf(snapshot.currentMeasure)
-                            if (curPos >= 0 && curPos < allMeasureNumbers.lastIndex) {
-                                val target = allMeasureNumbers[curPos + 1]
-                                engine.setMeasureLoop(target, target)
-                                snapshot = engine.snapshot()
-                            }
-                        } else {
+                        OutlinedButton(onClick = {
                             engine.nextMeasure()
                             snapshot = engine.snapshot()
+                        }) {
+                            Text("Next Bar")
                         }
-                    }) {
-                        Text("Next Bar")
-                    }
-                    OutlinedButton(onClick = {
-                        engine.reset()
-                        snapshot = engine.snapshot()
-                    }) {
-                        Text("Reset")
+                        OutlinedButton(onClick = {
+                            engine.reset()
+                            snapshot = engine.snapshot()
+                        }) {
+                            Text("Reset")
+                        }
                     }
                 }
             }
@@ -229,11 +270,19 @@ fun PracticeScreen(
                 prepared = prepared,
                 steps = displaySteps,
                 snapshot = snapshot.copy(stepIndex = displayIdx),
+                isSelectingLoop = isSelectingLoop,
+                pendingLoopRange = pendingLoopRange,
+                activeLoopRange = activeLoopRange,
+                onMeasureTapped = ::handleMeasureTap,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFFD6D1C7), RoundedCornerShape(14.dp)),
+                    .border(
+                        width = if (isSelectingLoop) 2.dp else 1.dp,
+                        color = if (isSelectingLoop) Color(0xFFC98A00) else Color(0xFFD6D1C7),
+                        shape = RoundedCornerShape(14.dp),
+                    ),
             )
 
             // Honest, calm feedback readout strip

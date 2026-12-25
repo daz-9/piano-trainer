@@ -4,16 +4,20 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.PracticeSnapshot
 import dev.daz.pianotrainer.score.PracticeStep
@@ -30,6 +34,10 @@ private val NoteExpected = Color(0xFF1D6FE0)
 private val NoteCorrect = Color(0xFF1E9E5A)
 private val NoteWrong = Color(0xFFD93838)
 private val PlayheadBg = Color(0x181D6FE0)
+private val LoopPendingFill = Color(0x2BE6A817)
+private val LoopPendingBorder = Color(0xFFC98A00)
+private val LoopActiveFill = Color(0x181E9E5A)
+private val LoopActiveBorder = Color(0xFF1E9E5A)
 
 /**
  * Stationary, page-based grand-staff sheet-music renderer styled like real printed paper music.
@@ -43,6 +51,10 @@ fun SheetMusicView(
     steps: List<PracticeStep>,
     snapshot: PracticeSnapshot,
     modifier: Modifier = Modifier,
+    isSelectingLoop: Boolean = false,
+    pendingLoopRange: IntRange? = null,
+    activeLoopRange: IntRange? = null,
+    onMeasureTapped: ((Int) -> Unit)? = null,
 ) {
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -75,13 +87,25 @@ fun SheetMusicView(
         }
     }
 
+    // Stores exact screen hit boxes for every measure rendered on the current page.
+    val measureHitBoxes = remember { mutableListOf<Pair<Int, Rect>>() }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .background(PaperBg),
+            .background(PaperBg)
+            .pointerInput(isSelectingLoop, onMeasureTapped) {
+                if (isSelectingLoop && onMeasureTapped != null) {
+                    detectTapGestures { offset ->
+                        val hit = measureHitBoxes.firstOrNull { (_, rect) -> rect.contains(offset) }
+                        if (hit != null) onMeasureTapped(hit.first)
+                    }
+                }
+            },
     ) {
         val w = size.width
         val h = size.height
+        measureHitBoxes.clear()
         if (w <= 0f || h <= 0f || steps.isEmpty()) return@Canvas
 
         // Group steps by measure so every measure stays intact on one stationary system.
@@ -199,6 +223,43 @@ fun SheetMusicView(
                 val mNum = sysMeasures[mCol]
                 val mStartX = headerX + mCol * measureWidth
                 val mEndX = mStartX + measureWidth
+
+                val mRect = Rect(
+                    left = mStartX,
+                    top = trebleTopY - staffSpacing * 1.15f,
+                    right = mEndX,
+                    bottom = bassTopY + staffHeight + staffSpacing * 1.15f,
+                )
+                measureHitBoxes.add(mNum to mRect)
+
+                // Draw loop selection highlight (pending amber while selecting, subtle green when active).
+                val isPendingBar = isSelectingLoop && pendingLoopRange != null && mNum in pendingLoopRange
+                val isActiveLoopBar = !isSelectingLoop && activeLoopRange != null && mNum in activeLoopRange
+                if (isPendingBar) {
+                    drawRect(
+                        color = LoopPendingFill,
+                        topLeft = mRect.topLeft,
+                        size = mRect.size,
+                    )
+                    drawRect(
+                        color = LoopPendingBorder,
+                        topLeft = mRect.topLeft,
+                        size = mRect.size,
+                        style = Stroke(width = 3f),
+                    )
+                } else if (isActiveLoopBar) {
+                    drawRect(
+                        color = LoopActiveFill,
+                        topLeft = mRect.topLeft,
+                        size = mRect.size,
+                    )
+                    drawRect(
+                        color = LoopActiveBorder.copy(alpha = 0.65f),
+                        topLeft = mRect.topLeft,
+                        size = mRect.size,
+                        style = Stroke(width = 2f),
+                    )
+                }
 
                 // Measure number at start of measure
                 labelPaint.textSize = (staffSpacing * 1.05f).coerceIn(16f, 22f)
