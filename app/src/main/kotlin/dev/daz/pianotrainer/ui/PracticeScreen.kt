@@ -57,6 +57,17 @@ fun PracticeScreen(
     val engine = remember(prepared) { PracticeEngine(prepared) }
     var snapshot by remember(engine) { mutableStateOf(engine.snapshot()) }
     var handFilter by remember(engine) { mutableStateOf(PracticeHandFilter.BOTH) }
+    var repeatBar by remember(engine) { mutableStateOf(false) }
+
+    val allMeasureNumbers = remember(prepared) {
+        prepared.steps.map { it.measureNumber }.distinct()
+    }
+
+    fun jumpToMeasure(measureNum: Int) {
+        val idx = engine.steps().indexOfFirst { it.measureNumber == measureNum }
+        if (idx >= 0) engine.jumpToStep(idx)
+        snapshot = engine.snapshot()
+    }
 
     // Subscribe to live MIDI NoteOn / NoteOff events to drive wait-for-note verification.
     LaunchedEffect(engine, midiManager) {
@@ -138,6 +149,10 @@ fun PracticeScreen(
                             onClick = {
                                 handFilter = option
                                 engine.setHandFilter(option)
+                                if (repeatBar) {
+                                    val bar = engine.snapshot().currentMeasure
+                                    engine.setMeasureLoop(bar, bar)
+                                }
                                 snapshot = engine.snapshot()
                             },
                             label = { Text(label) },
@@ -149,15 +164,49 @@ fun PracticeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    FilterChip(
+                        selected = repeatBar,
+                        onClick = {
+                            val currentBar = snapshot.currentMeasure
+                            if (repeatBar) {
+                                repeatBar = false
+                                engine.setMeasureLoop(null, null)
+                                jumpToMeasure(currentBar)
+                            } else {
+                                repeatBar = true
+                                engine.setMeasureLoop(currentBar, currentBar)
+                                snapshot = engine.snapshot()
+                            }
+                        },
+                        label = { Text(if (repeatBar) "Repeating Bar ${snapshot.currentMeasure}" else "Repeat Bar") },
+                    )
                     OutlinedButton(onClick = {
-                        engine.previousMeasure()
-                        snapshot = engine.snapshot()
+                        if (repeatBar) {
+                            val curPos = allMeasureNumbers.indexOf(snapshot.currentMeasure)
+                            if (curPos > 0) {
+                                val target = allMeasureNumbers[curPos - 1]
+                                engine.setMeasureLoop(target, target)
+                                snapshot = engine.snapshot()
+                            }
+                        } else {
+                            engine.previousMeasure()
+                            snapshot = engine.snapshot()
+                        }
                     }) {
                         Text("Prev Bar")
                     }
                     OutlinedButton(onClick = {
-                        engine.nextMeasure()
-                        snapshot = engine.snapshot()
+                        if (repeatBar) {
+                            val curPos = allMeasureNumbers.indexOf(snapshot.currentMeasure)
+                            if (curPos >= 0 && curPos < allMeasureNumbers.lastIndex) {
+                                val target = allMeasureNumbers[curPos + 1]
+                                engine.setMeasureLoop(target, target)
+                                snapshot = engine.snapshot()
+                            }
+                        } else {
+                            engine.nextMeasure()
+                            snapshot = engine.snapshot()
+                        }
                     }) {
                         Text("Next Bar")
                     }
@@ -170,11 +219,16 @@ fun PracticeScreen(
                 }
             }
 
-            // Grand-staff sheet music stage
+            // Grand-staff sheet music stage (keep full stationary page even when repeating one bar)
+            val displaySteps = engine.allHandSteps()
+            val activeTick = engine.steps().getOrNull(snapshot.stepIndex)?.startTick
+            val displayIdx = activeTick?.let { tick -> displaySteps.indexOfFirst { it.startTick == tick } }
+                ?.takeIf { it >= 0 }
+                ?: 0
             SheetMusicView(
                 prepared = prepared,
-                steps = engine.steps(),
-                snapshot = snapshot,
+                steps = displaySteps,
+                snapshot = snapshot.copy(stepIndex = displayIdx),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)

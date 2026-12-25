@@ -61,6 +61,19 @@ class PracticeEngine(
 
     fun steps(): List<PracticeStep> = activeSteps
 
+    /**
+     * Returns all steps matching the current hand filter (ignoring any A–B measure loop),
+     * so the stationary sheet-music page never collapses when looping a single bar.
+     */
+    fun allHandSteps(): List<PracticeStep> = prepared.steps.mapNotNull { step ->
+        val notes = when (handFilter) {
+            PracticeHandFilter.BOTH -> step.notes
+            PracticeHandFilter.RIGHT -> step.notes.filter { it.hand == HandAssignment.RIGHT }
+            PracticeHandFilter.LEFT -> step.notes.filter { it.hand == HandAssignment.LEFT }
+        }
+        if (notes.isEmpty()) null else step.copy(notes = notes)
+    }
+
     fun setHandFilter(filter: PracticeHandFilter) {
         if (handFilter == filter) return
         handFilter = filter
