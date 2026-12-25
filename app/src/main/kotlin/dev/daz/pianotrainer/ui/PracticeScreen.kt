@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -46,11 +49,13 @@ import dev.daz.pianotrainer.midi.MidiEvent
 import dev.daz.pianotrainer.midi.MidiRecorder
 import dev.daz.pianotrainer.midi.MidiRecordingRepository
 import dev.daz.pianotrainer.midi.StoredRecording
+import dev.daz.pianotrainer.score.AutoFingering
 import dev.daz.pianotrainer.score.HandAssignment
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.PracticeCoach
 import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
+import dev.daz.pianotrainer.score.PracticeHistoryRepository
 import dev.daz.pianotrainer.score.PracticeInsightsTracker
 import dev.daz.pianotrainer.score.SavedScorePrefs
 import dev.daz.pianotrainer.score.Score
@@ -88,8 +93,11 @@ fun PracticeScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val recordingRepository = remember(context) { MidiRecordingRepository(context) }
+    val historyRepository = remember(context) { PracticeHistoryRepository(context) }
     val globalPrefs = remember(context) { ScorePrefsRepository(context) }
     var simpleMode by remember { mutableStateOf(globalPrefs.loadSimpleMode()) }
+    var autoFingering by remember(scoreId) { mutableStateOf(false) }
+    var beatPulseOn by remember { mutableStateOf(false) }
     val recorder = remember { MidiRecorder() }
     var isRecording by remember { mutableStateOf(false) }
     var recordingElapsedSec by remember { mutableStateOf(0) }
@@ -98,8 +106,24 @@ fun PracticeScreen(
     var recordings by remember { mutableStateOf<List<StoredRecording>>(emptyList()) }
     var recordingStatus by remember { mutableStateOf<String?>(null) }
 
-    val insightsTracker = remember(scoreId) { PracticeInsightsTracker() }
+    val insightsTracker = remember(scoreId, historyRepository) { historyRepository.loadTracker(scoreId) }
     var insightsVersion by remember(scoreId) { mutableStateOf(0) }
+
+    // Quiet visual metronome pulse synchronized to the active Tempo Mode BPM.
+    LaunchedEffect(tempoMode, isTempoPlaying, tempoPercent, score.initialBpm) {
+        if (!tempoMode || !isTempoPlaying) {
+            beatPulseOn = false
+            return@LaunchedEffect
+        }
+        val effectiveBpm = (score.initialBpm * tempoPercent / 100.0).coerceIn(20.0, 260.0)
+        val beatMs = (60_000.0 / effectiveBpm).toLong().coerceAtLeast(200L)
+        while (tempoMode && isTempoPlaying) {
+            beatPulseOn = true
+            delay(110L)
+            beatPulseOn = false
+            delay((beatMs - 110L).coerceAtLeast(80L))
+        }
+    }
 
     // Update live recording timer once per second while recording.
     LaunchedEffect(isRecording) {
@@ -113,8 +137,11 @@ fun PracticeScreen(
         }
     }
 
-    val prepared = remember(score, trackAssignments, splitPoint) {
-        NotationMapper.prepare(score, handAssignments = trackAssignments, splitPoint = splitPoint)
+    val effectiveScore = remember(score, autoFingering) {
+        if (autoFingering) AutoFingering.applyIfMissing(score) else score
+    }
+    val prepared = remember(effectiveScore, trackAssignments, splitPoint) {
+        NotationMapper.prepare(effectiveScore, handAssignments = trackAssignments, splitPoint = splitPoint)
     }
     val engine = remember(prepared) { PracticeEngine(prepared) }
     var snapshot by remember(engine) { mutableStateOf(engine.snapshot()) }
@@ -135,6 +162,11 @@ fun PracticeScreen(
     }
 
     fun handleMeasureTap(tappedMeasure: Int) {
+        if (!isSelectingLoop) {
+            // Outside Repeat mode, tapping any bar jumps directly there.
+            jumpToMeasure(tappedMeasure)
+            return
+        }
         val current = pendingLoopRange
         pendingLoopRange = when {
             current == null -> tappedMeasure..tappedMeasure
@@ -183,6 +215,9 @@ fun PracticeScreen(
                     lastCompletedMeasure = before.currentMeasure
                     stepShownAtMs = System.currentTimeMillis()
                     insightsVersion++
+                    coroutineScope.launch(Dispatchers.IO) {
+                        historyRepository.saveTracker(scoreId, insightsTracker)
+                    }
                 } else if (event.note in after.wrongPitches && event.note !in before.wrongPitches) {
                     insightsTracker.recordWrongNote(
                         expectedPitches = after.expectedPitches,
@@ -191,6 +226,9 @@ fun PracticeScreen(
                         toMeasure = after.currentMeasure,
                     )
                     insightsVersion++
+                    coroutineScope.launch(Dispatchers.IO) {
+                        historyRepository.saveTracker(scoreId, insightsTracker)
+                    }
                 }
             }
 
@@ -418,6 +456,13 @@ fun PracticeScreen(
                     ) {
                         Text(if (isTempoPlaying) "Pause" else "Play")
                     }
+                    // Quiet visual metronome beat pulse
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(if (beatPulseOn) Color(0xFF5BD187) else Color(0xFF2B3240)),
+                    )
                     Text(
                         text = "Speed: $tempoPercent% (${(score.initialBpm * tempoPercent / 100.0).toInt()} BPM)",
                         style = MaterialTheme.typography.labelLarge,
@@ -535,6 +580,7 @@ fun PracticeScreen(
             tempoMode = tempoMode,
             tempoPercent = tempoPercent,
             simpleMode = simpleMode,
+            autoFingering = autoFingering,
             onHandFilterChange = { option ->
                 handFilter = option
                 engine.setHandFilter(option)
@@ -552,6 +598,9 @@ fun PracticeScreen(
                 val next = !simpleMode
                 simpleMode = next
                 globalPrefs.saveSimpleMode(next)
+            },
+            onToggleAutoFingering = {
+                autoFingering = !autoFingering
             },
             onOpenTracks = { showTracksSheet = true },
             onOpenInsights = { showInsightsSheet = true },
@@ -611,6 +660,9 @@ fun PracticeScreen(
             onClearStats = {
                 insightsTracker.clear()
                 insightsVersion++
+                coroutineScope.launch(Dispatchers.IO) {
+                    historyRepository.saveTracker(scoreId, insightsTracker)
+                }
             },
             onDismiss = { showInsightsSheet = false },
         )
@@ -639,6 +691,17 @@ fun PracticeScreen(
         RecordingsSheet(
             recordings = recordings,
             statusMessage = recordingStatus,
+            onRename = { rec, newName ->
+                coroutineScope.launch {
+                    val res = withContext(Dispatchers.IO) { recordingRepository.renameRecording(rec.id, newName) }
+                    recordings = withContext(Dispatchers.IO) { recordingRepository.listRecordings() }
+                    recordingStatus = if (res.isSuccess) {
+                        "Renamed to ${res.getOrNull()?.fileName}"
+                    } else {
+                        "Rename failed: ${res.exceptionOrNull()?.message}"
+                    }
+                }
+            },
             onExport = { rec, destUri ->
                 coroutineScope.launch {
                     val res = withContext(Dispatchers.IO) { recordingRepository.exportToUri(rec.id, destUri) }

@@ -77,6 +77,52 @@ class PracticeInsightsTracker(
         var timedSamples: Int = 0,
     )
 
+    data class PersistedTransition(
+        val misses: Int,
+        val totalMs: Long,
+        val timedSamples: Int,
+    )
+
+    data class PersistedInsights(
+        val totalStepsCompleted: Int,
+        val totalMisses: Int,
+        val trebleMisses: Int,
+        val bassMisses: Int,
+        val substitutions: Map<Pair<Int, Int>, Int>,
+        val transitions: Map<Pair<Int, Int>, PersistedTransition>,
+    )
+
+    fun exportState(): PersistedInsights = PersistedInsights(
+        totalStepsCompleted = totalStepsCompleted,
+        totalMisses = totalMisses,
+        trebleMisses = trebleMisses,
+        bassMisses = bassMisses,
+        substitutions = HashMap(substitutions),
+        transitions = transitions.mapValues { (_, v) ->
+            PersistedTransition(v.misses, v.totalMs, v.timedSamples)
+        },
+    )
+
+    fun importState(
+        totalSteps: Int,
+        totalMisses: Int,
+        trebleMisses: Int,
+        bassMisses: Int,
+        substitutions: Map<Pair<Int, Int>, Int>,
+        transitions: Map<Pair<Int, Int>, PersistedTransition>,
+    ) {
+        this.totalStepsCompleted = totalSteps
+        this.totalMisses = totalMisses
+        this.trebleMisses = trebleMisses
+        this.bassMisses = bassMisses
+        this.substitutions.clear()
+        this.substitutions.putAll(substitutions)
+        this.transitions.clear()
+        for ((k, v) in transitions) {
+            this.transitions[k] = TransitionStats(v.misses, v.totalMs, v.timedSamples)
+        }
+    }
+
     private var totalStepsCompleted = 0
     private var totalMisses = 0
     private var trebleMisses = 0

@@ -102,12 +102,14 @@ fun SaveRecordingDialog(
 fun RecordingsSheet(
     recordings: List<StoredRecording>,
     statusMessage: String?,
+    onRename: (recording: StoredRecording, newName: String) -> Unit,
     onExport: (recording: StoredRecording, destinationUri: android.net.Uri) -> Unit,
     onDelete: (StoredRecording) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var pendingExport by remember { mutableStateOf<StoredRecording?>(null) }
+    var renamingRecording by remember { mutableStateOf<StoredRecording?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("audio/midi"),
@@ -194,6 +196,9 @@ fun RecordingsSheet(
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = { renamingRecording = rec }) {
+                                    Text("Rename", color = Color(0xFF9BC6FF))
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         pendingExport = rec
@@ -211,6 +216,47 @@ fun RecordingsSheet(
                 }
             }
         }
+    }
+
+    renamingRecording?.let { rec ->
+        var editedName by remember(rec.id) { mutableStateOf(rec.displayName) }
+        val trimmed = editedName.trim()
+        AlertDialog(
+            onDismissRequest = { renamingRecording = null },
+            containerColor = Color(0xFF1A1F28),
+            titleContentColor = Color(0xFFF3F5F8),
+            textContentColor = Color(0xFFD6DAE2),
+            title = { Text("Rename Recording") },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRename(rec, trimmed)
+                        renamingRecording = null
+                    },
+                    enabled = trimmed.isNotEmpty() && trimmed != rec.displayName,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF5BA4FC),
+                        contentColor = Color(0xFF07111C),
+                    ),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingRecording = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 

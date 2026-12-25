@@ -34,9 +34,11 @@ fun PracticeToolsSheet(
     tempoMode: Boolean,
     tempoPercent: Int,
     simpleMode: Boolean,
+    autoFingering: Boolean,
     onHandFilterChange: (PracticeHandFilter) -> Unit,
     onToggleTempoMode: () -> Unit,
     onToggleSimpleMode: () -> Unit,
+    onToggleAutoFingering: () -> Unit,
     onOpenTracks: () -> Unit,
     onOpenInsights: () -> Unit,
     onOpenTakes: () -> Unit,
@@ -126,6 +128,11 @@ fun PracticeToolsSheet(
                         selected = simpleMode,
                         onClick = { if (!simpleMode) onToggleSimpleMode() },
                         label = { Text("Simple Mode (Sheet Only)") },
+                    )
+                    FilterChip(
+                        selected = autoFingering,
+                        onClick = onToggleAutoFingering,
+                        label = { Text("Auto-Fingering (.mid)") },
                     )
                 }
             }

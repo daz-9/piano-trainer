@@ -74,6 +74,40 @@ class MidiRecordingRepository(context: Context) {
         File(recordingsDir, id).delete()
     }
 
+    fun renameRecording(id: String, newRawName: String): Result<StoredRecording> = runCatching {
+        val src = File(recordingsDir, id)
+        if (!src.exists()) error("Recording not found")
+        val clean = MidiRecorder.sanitizeFileName(newRawName).ifBlank { error("Name cannot be empty") }
+        var target = File(recordingsDir, "$clean.mid")
+        if (target.name == src.name) {
+            return@runCatching StoredRecording(
+                id = src.name,
+                displayName = src.nameWithoutExtension,
+                fileName = src.name,
+                sizeBytes = src.length(),
+                lastModifiedMs = src.lastModified(),
+                durationSec = 0,
+                noteCount = 0,
+            )
+        }
+        var suffix = 2
+        while (target.exists()) {
+            target = File(recordingsDir, "${clean}_$suffix.mid")
+            suffix++
+        }
+        if (!src.renameTo(target)) error("Could not rename recording")
+        val meta = runCatching { MidiFileImporter.import(target.readBytes(), fallbackTitle = target.nameWithoutExtension) }.getOrNull()
+        StoredRecording(
+            id = target.name,
+            displayName = target.nameWithoutExtension,
+            fileName = target.name,
+            sizeBytes = target.length(),
+            lastModifiedMs = target.lastModified(),
+            durationSec = ((meta?.durationMs ?: 0.0) / 1000.0).toInt(),
+            noteCount = meta?.parts?.sumOf { it.noteCount } ?: 0,
+        )
+    }
+
     fun exportToUri(id: String, destinationUri: Uri): Result<Unit> = runCatching {
         val src = File(recordingsDir, id)
         val out = appContext.contentResolver.openOutputStream(destinationUri)

@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ fun ScoreLibraryScreen(
 ) {
     val connectedDevice by midiManager.connectedDevice.collectAsState()
     var filterImportedOnly by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var renamingFolder by remember { mutableStateOf<ScoreFolder?>(null) }
@@ -102,15 +104,18 @@ fun ScoreLibraryScreen(
         FolderTree.breadcrumbs(folderState, currentFolderId)
     }
     val currentFolder = breadcrumbs.lastOrNull()
-    val childFolders = remember(folderState, currentFolderId) {
-        FolderTree.childFolders(folderState, currentFolderId)
+    val normalizedQuery = searchQuery.trim().lowercase()
+    val childFolders = remember(folderState, currentFolderId, normalizedQuery) {
+        val base = FolderTree.childFolders(folderState, currentFolderId)
+        if (normalizedQuery.isEmpty()) base else base.filter { normalizedQuery in it.name.lowercase() }
     }
 
-    val scoresHere = remember(scores, folderState, currentFolderId, filterImportedOnly) {
+    val scoresHere = remember(scores, folderState, currentFolderId, filterImportedOnly, normalizedQuery) {
         scores.filter { entry ->
-            val inCurrentFolder = FolderTree.folderOfScore(folderState, entry.id) == currentFolderId
+            val inCurrentFolder = normalizedQuery.isNotEmpty() || FolderTree.folderOfScore(folderState, entry.id) == currentFolderId
             val passesFilter = !filterImportedOnly || !entry.isSample
-            inCurrentFolder && passesFilter
+            val passesQuery = normalizedQuery.isEmpty() || normalizedQuery in entry.title.lowercase()
+            inCurrentFolder && passesFilter && passesQuery
         }
     }
 
@@ -252,7 +257,18 @@ fun ScoreLibraryScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search scores…") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.size(width = 240.dp, height = 52.dp),
+                )
             }
 
             // Responsive landscape grid of folders + scores

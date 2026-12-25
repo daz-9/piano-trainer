@@ -243,8 +243,8 @@ private fun GrandStaffSystemRow(
             .fillMaxWidth()
             .height(216.dp)
             .background(PaperBg)
-            .pointerInput(isSelectingLoop, onMeasureTapped) {
-                if (isSelectingLoop && onMeasureTapped != null) {
+            .pointerInput(onMeasureTapped) {
+                if (onMeasureTapped != null) {
                     detectTapGestures { offset ->
                         val hit = measureHitBoxes.firstOrNull { (_, rect) -> rect.contains(offset) }
                         if (hit != null) onMeasureTapped(hit.first)
