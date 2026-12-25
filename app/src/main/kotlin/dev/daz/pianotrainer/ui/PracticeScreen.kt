@@ -1,0 +1,254 @@
+package dev.daz.pianotrainer.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.midi.MidiConnectionManager
+import dev.daz.pianotrainer.midi.MidiConstants
+import dev.daz.pianotrainer.midi.MidiEvent
+import dev.daz.pianotrainer.score.NotationMapper
+import dev.daz.pianotrainer.score.PracticeEngine
+import dev.daz.pianotrainer.score.PracticeHandFilter
+import dev.daz.pianotrainer.score.Score
+
+@Composable
+fun PracticeScreen(
+    score: Score,
+    midiManager: MidiConnectionManager,
+    onBackToLibrary: () -> Unit,
+    onOpenMidiSheet: () -> Unit,
+) {
+    val connectedDevice by midiManager.connectedDevice.collectAsState()
+    val activeNotes by midiManager.activeNotes.collectAsState()
+    val sustainPedal by midiManager.sustainPedal.collectAsState()
+
+    val prepared = remember(score) { NotationMapper.prepare(score) }
+    val engine = remember(prepared) { PracticeEngine(prepared) }
+    var snapshot by remember(engine) { mutableStateOf(engine.snapshot()) }
+    var handFilter by remember(engine) { mutableStateOf(PracticeHandFilter.BOTH) }
+
+    // Subscribe to live MIDI NoteOn / NoteOff events to drive wait-for-note verification.
+    LaunchedEffect(engine, midiManager) {
+        midiManager.events.collect { event ->
+            snapshot = when (event) {
+                is MidiEvent.NoteOn -> engine.onNoteOn(event.note)
+                is MidiEvent.NoteOff -> engine.onNoteOff(event.note)
+                else -> snapshot
+            }
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color(0xFF0E1014),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Top bar: Back to Library, title + measure info, MIDI status pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    TextButton(onClick = onBackToLibrary) {
+                        Text("← Scores", color = Color(0xFF8CC0FF))
+                    }
+                    Column {
+                        Text(
+                            text = score.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFF0F2F5),
+                        )
+                        val progressText = if (snapshot.isComplete) {
+                            "Finished — tap Reset to practice again"
+                        } else {
+                            "Measure ${snapshot.currentMeasure} · Step ${snapshot.stepIndex + 1} / ${snapshot.totalSteps}"
+                        }
+                        Text(
+                            text = progressText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (snapshot.isComplete) Color(0xFF7CD49B) else Color(0xFF9AA3B2),
+                        )
+                    }
+                }
+
+                MidiStatusPill(
+                    connectedName = connectedDevice?.let { "${it.name} · ${it.transport.name}" },
+                    onClick = onOpenMidiSheet,
+                )
+            }
+
+            // Compact practice controls bar (Hands L/R/Both + Measure navigation + Reset)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (option in PracticeHandFilter.entries) {
+                        val label = when (option) {
+                            PracticeHandFilter.BOTH -> "Both Hands"
+                            PracticeHandFilter.RIGHT -> "Right"
+                            PracticeHandFilter.LEFT -> "Left"
+                        }
+                        FilterChip(
+                            selected = handFilter == option,
+                            onClick = {
+                                handFilter = option
+                                engine.setHandFilter(option)
+                                snapshot = engine.snapshot()
+                            },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = {
+                        engine.previousMeasure()
+                        snapshot = engine.snapshot()
+                    }) {
+                        Text("Prev Bar")
+                    }
+                    OutlinedButton(onClick = {
+                        engine.nextMeasure()
+                        snapshot = engine.snapshot()
+                    }) {
+                        Text("Next Bar")
+                    }
+                    OutlinedButton(onClick = {
+                        engine.reset()
+                        snapshot = engine.snapshot()
+                    }) {
+                        Text("Reset")
+                    }
+                }
+            }
+
+            // Grand-staff sheet music stage
+            SheetMusicView(
+                prepared = prepared,
+                steps = engine.steps(),
+                snapshot = snapshot,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFF232833), RoundedCornerShape(16.dp)),
+            )
+
+            // Honest, calm feedback readout strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val expectedText = if (snapshot.expectedPitches.isEmpty()) {
+                    "Complete"
+                } else {
+                    "Expected: " + snapshot.expectedPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
+                }
+                val wrongText = if (snapshot.wrongPitches.isEmpty()) {
+                    ""
+                } else {
+                    "   ·   Wrong: " + snapshot.wrongPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
+                }
+                Row(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = expectedText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF8CC0FF),
+                    )
+                    if (wrongText.isNotEmpty()) {
+                        Text(
+                            text = wrongText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFFE86C6C),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Sustain $sustainPedal",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF9AA3B2),
+                    )
+                    LinearProgressIndicator(
+                        progress = { sustainPedal / 127f },
+                        modifier = Modifier
+                            .width(110.dp)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = Color(0xFF5BA4FC),
+                        trackColor = Color(0xFF2A303C),
+                    )
+                }
+            }
+
+            // Anchored 88-key visualizer showing expected (blue), correct (green), and wrong (red)
+            PianoKeyboardView(
+                activeNotes = activeNotes,
+                expectedNotes = snapshot.expectedPitches,
+                wrongNotes = snapshot.wrongPitches,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+        }
+    }
+}
