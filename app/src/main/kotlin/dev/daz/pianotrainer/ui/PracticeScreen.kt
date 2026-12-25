@@ -137,11 +137,11 @@ fun PracticeScreen(
         }
     }
 
-    val effectiveScore = remember(score, autoFingering) {
-        if (autoFingering) AutoFingering.applyIfMissing(score) else score
+    val prepared = remember(score, trackAssignments, splitPoint) {
+        NotationMapper.prepare(score, handAssignments = trackAssignments, splitPoint = splitPoint)
     }
-    val prepared = remember(effectiveScore, trackAssignments, splitPoint) {
-        NotationMapper.prepare(effectiveScore, handAssignments = trackAssignments, splitPoint = splitPoint)
+    val autoFingeringOverlay = remember(score, autoFingering) {
+        if (autoFingering) AutoFingering.overlayFor(score) else emptyMap()
     }
     val engine = remember(prepared) { PracticeEngine(prepared) }
     var snapshot by remember(engine) { mutableStateOf(engine.snapshot()) }
@@ -478,7 +478,27 @@ fun PracticeScreen(
             }
 
             // Grand-staff sheet music stage (keep full stationary page even when repeating one bar)
-            val displaySteps = engine.allHandSteps()
+            val displaySteps = remember(engine, handFilter, autoFingeringOverlay) {
+                val base = engine.allHandSteps()
+                if (autoFingeringOverlay.isEmpty()) {
+                    base
+                } else {
+                    base.map { step ->
+                        step.copy(
+                            notes = step.notes.map { sn ->
+                                if (sn.event.fingering != null) {
+                                    sn
+                                } else {
+                                    val f = autoFingeringOverlay[
+                                        Triple(sn.event.trackIndex, sn.event.startTick, sn.event.pitch),
+                                    ]
+                                    if (f != null) sn.copy(event = sn.event.copy(fingering = f)) else sn
+                                }
+                            },
+                        )
+                    }
+                }
+            }
             val activeTick = engine.steps().getOrNull(snapshot.stepIndex)?.startTick
             val displayIdx = activeTick?.let { tick -> displaySteps.indexOfFirst { it.startTick == tick } }
                 ?.takeIf { it >= 0 }

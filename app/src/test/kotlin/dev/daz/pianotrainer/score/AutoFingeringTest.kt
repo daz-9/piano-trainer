@@ -31,4 +31,26 @@ class AutoFingeringTest {
         assertEquals(2, assigned[0].fingering)
         assertTrue(assigned[1].fingering in 1..5)
     }
+
+    @Test
+    fun overlayForPreservesPracticeJumpAndLoopBehavior() {
+        val score = SampleScore.odeToJoy()
+        val overlay = AutoFingering.overlayFor(score)
+        val prepared = NotationMapper.prepare(score)
+        val engine = PracticeEngine(prepared)
+
+        // Jump to bar 3 and set a loop across bars 3..4; overlay must not alter step coordinates.
+        val bar3Idx = engine.steps().indexOfFirst { it.measureNumber == 3 }
+        assertTrue("Expected bar 3 to exist", bar3Idx >= 0)
+        engine.jumpToStep(bar3Idx)
+        assertEquals(3, engine.snapshot().currentMeasure)
+
+        engine.setMeasureLoop(3, 4)
+        val loopSnap = engine.snapshot()
+        assertEquals(3, loopSnap.loopStartMeasure)
+        assertEquals(4, loopSnap.loopEndMeasure)
+        assertTrue(engine.steps().all { it.measureNumber in 3..4 })
+        assertTrue(overlay.isNotEmpty())
+        assertTrue(overlay.values.all { it in 1..5 })
+    }
 }

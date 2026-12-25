@@ -21,6 +21,24 @@ object AutoFingering {
         return score.copy(parts = updatedParts)
     }
 
+    /**
+     * Computes a purely visual fingering lookup keyed by (trackIndex, startTick, pitch)
+     * so toggling auto-fingering never has to rebuild NotationMapper or PracticeEngine.
+     */
+    fun overlayFor(score: Score): Map<Triple<Int, Long, Int>, Int> {
+        val map = HashMap<Triple<Int, Long, Int>, Int>()
+        for (part in score.parts) {
+            if (part.isPercussion || part.notes.isEmpty()) continue
+            val isLeft = part.defaultHand == HandAssignment.LEFT
+            val filled = assignForNotes(part.notes, isLeftHand = isLeft)
+            for (note in filled) {
+                val f = note.fingering ?: continue
+                map[Triple(note.trackIndex, note.startTick, note.pitch)] = f
+            }
+        }
+        return map
+    }
+
     fun assignForNotes(
         notes: List<NoteEvent>,
         isLeftHand: Boolean,
