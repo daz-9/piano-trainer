@@ -18,10 +18,11 @@ A **non-gamified, Kotlin-first Android piano learning app** built around **real 
 
 ### MVP Scope (Locked In)
 1. **MIDI Connection & Live Monitor** — In-app BLE-MIDI scanner/connector (Roland FP-10) with auto-reconnect, USB MIDI hot-plug, live 88-key visualizer (velocity + CC 64 sustain pedal), and toggleable raw MIDI debug view.
-2. **Score Library & `.mid` Song Practice** — **M3E** score selection menu, import `.mid`/`.midi` files (MuseScore and other web sources; see [docs/file-formats.md](docs/file-formats.md)), hand separation (Left / Right / Both via per-track assignment or split-point fallback), slow-down tempo control, A–B section looping, and wait-for-note vs tempo-guided visual playback.
+2. **Score Library & Sheet-Music Practice** — **M3E** score selection menu, import `.mid`/`.midi` files (MuseScore and other web sources; see [docs/file-formats.md](docs/file-formats.md)), **render real sheet music (grand staff)** from the MIDI data, verify live MIDI playing against the score, and show **clear visual feedback when notes are played right or wrong** (hand separation L/R/Both, slow-down tempo control, A–B section looping, wait-for-note mode).
 3. **Music-Stand Visual Style** — Dark-first, high-contrast landscape layout sized for the 12.4" `2560×1600` tablet with keep-screen-on during practice.
 
-*Deferred / post-MVP:* MusicXML (`.musicxml`/`.mxl`) rendering & import, grand-staff sight-reading drills, scales/arpeggios/chords drills, live chord detector, practice session log.
+*Explicitly NOT planned soon:* **Falling-note / piano-roll bars.** Focus on **real sheet music notation** and accurate right/wrong visual feedback.
+*Deferred / post-MVP:* MusicXML (`.musicxml`/`.mxl`) import, scales/arpeggios/chords drills, live chord detector, practice session log.
 
 ---
 

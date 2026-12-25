@@ -33,7 +33,12 @@ Keep an internal score data model (`Score`, `ScorePart`, `NoteEvent`, `TempoChan
 - **MuseScore Native (`.mscz`, `.mscx`)**
   - `.mscz` is a ZIP containing the XML `.mscx` score. Low priority — most users can export `.mid` or `.mxl` from MuseScore, and `.mscz` schema changes across MuseScore major versions (3 vs 4).
 
-## Visual Presentation Options for `.mid` Practice
-For MIDI-only scores (where enharmonic spelling and beam grouping aren't explicitly stored):
-- **Primary MVP view:** **Piano roll / falling notes** aligned directly above the 88-key keyboard visualizer (exact timing, velocity opacity, RH/LH color coding, A–B loop markers, wait-for-note line).
-- **Future optional view:** Grand-staff notation (pairs naturally with adding MusicXML `.mxl` import later via WebView/Verovio or a native renderer).
+## Visual Presentation for Score Practice
+**Falling-note / piano-roll bars are NOT planned soon.** The core UX is **real sheet music (grand staff)** with live MIDI verification and clear right/wrong visual feedback.
+
+For `.mid` files (where enharmonic spelling, beams, and ties aren't explicitly stored):
+- Quantize note start ticks and durations into musical beats/measures using the file's TPQN, `Time Signature`, and `Set Tempo` map.
+- Use `Key Signature` (`0xFF 0x59`) meta events when present to infer sharp/flat spelling cleanly; fall back to sensible chromatic defaults otherwise.
+- Assign staves via explicit user track mapping (SMF Type 1) or channel/split-point (SMF Type 0).
+- Render notes on a clean grand staff (treble + bass clefs, ledger lines, accidentals, barlines, playhead/cursor, and per-note correct/wrong/expected visual feedback).
+- Adding **MusicXML (`.musicxml` / `.mxl`)** later plugs into the same `Score` model to provide exact engraved spelling, beams, slurs, ties, and fingerings.

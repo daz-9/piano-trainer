@@ -1,10 +1,7 @@
 package dev.daz.pianotrainer.ui
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,16 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,35 +41,11 @@ import dev.daz.pianotrainer.midi.MidiConstants
 fun MidiMonitorScreen(
     midiManager: MidiConnectionManager,
 ) {
-    val isScanning by midiManager.isScanning.collectAsState()
-    val discoveredDevices by midiManager.discoveredBleDevices.collectAsState()
     val connectedDevice by midiManager.connectedDevice.collectAsState()
     val activeNotes by midiManager.activeNotes.collectAsState()
     val sustainPedal by midiManager.sustainPedal.collectAsState()
-    val statusMessage by midiManager.statusMessage.collectAsState()
-    val rawLog by midiManager.recentRawLog.collectAsState()
 
-    var showRawLog by remember { mutableStateOf(false) }
-
-    val bluetoothPermissions = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-            )
-        } else {
-            emptyArray()
-        }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { results ->
-        val granted = results.values.all { it }
-        if (granted) {
-            midiManager.startBleScan()
-        }
-    }
+    var showMidiSheet by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -86,265 +55,149 @@ fun MidiMonitorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Top bar: app title, status, BLE scan / disconnect, raw log toggle.
+            // Minimal persistent top bar: title + MIDI connection status pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Piano Trainer",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFF0F2F5),
-                    )
-                    Text(
-                        text = statusMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (connectedDevice != null) Color(0xFF7CD49B) else Color(0xFF9AA3B2),
-                    )
-                }
+                Text(
+                    text = "Piano Trainer",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF0F2F5),
+                )
 
+                // Persistent MIDI status pill — opens dedicated MIDI submenu
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (connectedDevice != null) Color(0xFF1B2E25) else Color(0xFF1B1F28),
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (connectedDevice != null) Color(0xFF3E7A58) else Color(0xFF323946),
+                            shape = RoundedCornerShape(50),
+                        )
+                        .clickable { showMidiSheet = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = showRawLog,
-                        onClick = { showRawLog = !showRawLog },
-                        label = { Text("Raw MIDI") },
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (connectedDevice != null) Color(0xFF5BD187) else Color(0xFF8C96A6),
+                            ),
                     )
-
-                    if (connectedDevice != null) {
-                        OutlinedButton(onClick = { midiManager.disconnect() }) {
-                            Text("Disconnect")
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            if (isScanning) {
-                                midiManager.stopBleScan()
-                            } else if (midiManager.hasBluetoothPermissions()) {
-                                midiManager.startBleScan()
-                            } else {
-                                permissionLauncher.launch(bluetoothPermissions)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF4F9CF9),
-                            contentColor = Color(0xFF08101A),
-                        ),
-                    ) {
-                        Text(if (isScanning) "Stop Scan" else "Scan BLE-MIDI")
-                    }
+                    Text(
+                        text = connectedDevice?.let { "${it.name} · ${it.transport.name}" } ?: "Connect MIDI",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (connectedDevice != null) Color(0xFF9BE7B7) else Color(0xFFD6DAE2),
+                    )
                 }
             }
 
-            // Middle panel: device picker / active notes summary / optional raw MIDI debug log.
+            // Main Sheet Music Stage (clean open canvas ready for grand-staff notation)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF13161C))
+                    .border(
+                        width = 1.dp,
+                        color = Color(0xFF232833),
+                        shape = RoundedCornerShape(16.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Sheet Music",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFFD6DAE2),
+                    )
+                    Text(
+                        text = if (connectedDevice != null) {
+                            "Ready — import a .mid score to begin practice"
+                        } else {
+                            "Tap \"Connect MIDI\" in the top right to pair your piano"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF7E8796),
+                    )
+                }
+            }
+
+            // Compact active notes & sustain pedal bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left card: Discovered BLE-MIDI devices & connected state
-                Column(
-                    modifier = Modifier
-                        .weight(if (showRawLog) 0.45f else 1f)
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF161920))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "MIDI Input",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFFE6E8EC),
-                        )
-                        Text(
-                            text = connectedDevice?.let { "${it.transport.name}: ${it.name}" } ?: "Not connected",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (connectedDevice != null) Color(0xFF7CD49B) else Color(0xFF8C96A6),
-                        )
-                    }
-
-                    if (discoveredDevices.isEmpty() && connectedDevice == null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Plug in USB MIDI or tap \"Scan BLE-MIDI\" to connect your Roland FP-10.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF8C96A6),
-                            )
-                        }
-                    } else if (discoveredDevices.isNotEmpty()) {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(discoveredDevices, key = { it.id }) { device ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (device.isConnected) Color(0xFF1D3228) else Color(0xFF202530),
-                                        )
-                                        .clickable { midiManager.connectBleDevice(device.id) }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = device.name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = Color(0xFFF0F2F5),
-                                        )
-                                        Text(
-                                            text = device.id,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF8C96A6),
-                                            fontFamily = FontFamily.Monospace,
-                                        )
-                                    }
-                                    Text(
-                                        text = if (device.isConnected) {
-                                            "Connected"
-                                        } else {
-                                            device.rssi?.let { "${it} dBm" } ?: "Tap to connect"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (device.isConnected) Color(0xFF7CD49B) else Color(0xFF7CB7FF),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Active notes & sustain pedal readout
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val noteSummary = if (activeNotes.isEmpty()) {
-                            "No keys pressed"
-                        } else {
-                            activeNotes.entries
-                                .sortedBy { it.key }
-                                .joinToString("  ") { (n, v) -> "${MidiConstants.noteName(n)} ($v)" }
-                        }
-                        Text(
-                            text = noteSummary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFD6DAE2),
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.width(150.dp),
-                        ) {
-                            Text(
-                                text = "Sustain (CC64): $sustainPedal",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF9AA3B2),
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                progress = { sustainPedal / 127f },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
-                                color = Color(0xFF4F9CF9),
-                                trackColor = Color(0xFF2A303C),
-                            )
-                        }
-                    }
+                val noteSummary = if (activeNotes.isEmpty()) {
+                    "No keys pressed"
+                } else {
+                    activeNotes.entries
+                        .sortedBy { it.key }
+                        .joinToString("  ") { (n, v) -> "${MidiConstants.noteName(n)} ($v)" }
                 }
-
-                // Right card: Toggleable Raw MIDI debug log
-                if (showRawLog) {
-                    Column(
+                Text(
+                    text = noteSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFD6DAE2),
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Sustain $sustainPedal",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF9AA3B2),
+                    )
+                    LinearProgressIndicator(
+                        progress = { sustainPedal / 127f },
                         modifier = Modifier
-                            .weight(0.55f)
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF12151B))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Raw MIDI Log",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color(0xFFE6E8EC),
-                            )
-                            Text(
-                                text = "Clear",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF7CB7FF),
-                                modifier = Modifier.clickable { midiManager.clearRawLog() },
-                            )
-                        }
-
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            items(rawLog) { entry ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = entry.summary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFD6DAE2),
-                                        fontFamily = FontFamily.Monospace,
-                                    )
-                                    Text(
-                                        text = entry.hex,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF6F7A8C),
-                                        fontFamily = FontFamily.Monospace,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                            .width(120.dp)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = Color(0xFF4F9CF9),
+                        trackColor = Color(0xFF2A303C),
+                    )
                 }
             }
 
-            // Bottom full-width 88-key visualizer
+            // Anchored 88-key visualizer
             PianoKeyboardView(
                 activeNotes = activeNotes,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(145.dp)
                     .clip(RoundedCornerShape(10.dp)),
             )
         }
+    }
+
+    if (showMidiSheet) {
+        MidiConnectionSheet(
+            midiManager = midiManager,
+            onDismiss = { showMidiSheet = false },
+        )
     }
 }

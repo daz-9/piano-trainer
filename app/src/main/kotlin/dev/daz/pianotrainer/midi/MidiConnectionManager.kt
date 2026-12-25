@@ -245,7 +245,10 @@ class MidiConnectionManager(context: Context) {
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
     @SuppressLint("MissingPermission")
-    fun startBleScan(timeoutMs: Long = 15_000L) {
+    fun startBleScan(
+        filterByMidiService: Boolean = true,
+        timeoutMs: Long = 15_000L,
+    ) {
         if (!hasBluetoothPermissions()) {
             _statusMessage.value = "Bluetooth permissions are required to scan for BLE-MIDI"
             return
@@ -265,22 +268,32 @@ class MidiConnectionManager(context: Context) {
         bleDevicesByAddress.clear()
         _discoveredBleDevices.value = emptyList()
 
-        val filter = ScanFilter.Builder()
-            .setServiceUuid(ParcelUuid(UUID.fromString(MidiConstants.BLE_MIDI_SERVICE_UUID)))
-            .build()
+        val filters = if (filterByMidiService) {
+            listOf(
+                ScanFilter.Builder()
+                    .setServiceUuid(ParcelUuid(UUID.fromString(MidiConstants.BLE_MIDI_SERVICE_UUID)))
+                    .build(),
+            )
+        } else {
+            emptyList()
+        }
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
 
-        scanner.startScan(listOf(filter), settings, bleScanCallback)
+        scanner.startScan(filters, settings, bleScanCallback)
         _isScanning.value = true
-        _statusMessage.value = "Scanning for BLE-MIDI keyboards…"
+        _statusMessage.value = if (filterByMidiService) {
+            "Scanning for BLE-MIDI keyboards…"
+        } else {
+            "Scanning all nearby BLE devices…"
+        }
 
         scanStopJob = scope.launch {
             delay(timeoutMs)
             stopBleScan()
             if (_connectedDevice.value == null && _discoveredBleDevices.value.isEmpty()) {
-                _statusMessage.value = "No BLE-MIDI devices found. Wake your piano and try again."
+                _statusMessage.value = "No devices found. Wake your piano and try again."
             }
         }
     }
