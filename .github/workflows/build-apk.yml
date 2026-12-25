@@ -3,12 +3,13 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 jobs:
-  build:
+  debug:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -36,20 +37,46 @@ jobs:
             keytool -list -v -keystore "$KS_PATH" -storepass android | grep -E "Alias name|SHA256:"
           fi
 
-      - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon
-
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
-
-      - name: Build Release APK (R8)
-        run: gradle :app:assembleRelease --no-daemon
+      - name: Run unit tests and build Debug APK
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: piano-trainer-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Restore persistent debug keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            KS_PATH="$GITHUB_WORKSPACE/.ci-debug.keystore"
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_DEBUG_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            keytool -list -v -keystore "$KS_PATH" -storepass android | grep -E "Alias name|SHA256:"
+          fi
+
+      - name: Build Release APK (R8)
+        run: gradle :app:assembleRelease --no-daemon
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v7
