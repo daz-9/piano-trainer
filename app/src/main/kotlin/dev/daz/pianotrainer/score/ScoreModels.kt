@@ -52,6 +52,14 @@ data class KeySigChange(
     val isMinor: Boolean,
 )
 
+/**
+ * Dynamic marking (e.g. "pp", "p", "mp", "mf", "f", "ff") anchored at a MIDI tick.
+ */
+data class DynamicMarking(
+    val tick: Long,
+    val label: String,
+)
+
 data class ScorePart(
     val trackIndex: Int,
     val name: String,
@@ -77,6 +85,7 @@ data class Score(
     val keySignatures: List<KeySigChange>,
     val totalTicks: Long,
     val durationMs: Double,
+    val dynamics: List<DynamicMarking> = emptyList(),
 ) {
     val initialBpm: Double
         get() = tempoChanges.firstOrNull()?.bpm ?: 120.0

@@ -84,6 +84,7 @@ object MusicXmlImporter {
         val rawTempos = mutableListOf<Pair<Long, Int>>()
         val timeSignatures = mutableListOf<TimeSigChange>()
         val keySignatures = mutableListOf<KeySigChange>()
+        val dynamics = mutableListOf<DynamicMarking>()
         val notesByStaff = LinkedHashMap<Int, MutableList<RawNote>>()
         var maxTick = 0L
 
@@ -126,6 +127,14 @@ object MusicXmlImporter {
                                         val usPerQuarter = (60_000_000.0 / bpm).toInt().coerceAtLeast(1)
                                         rawTempos.add(cursorTick to usPerQuarter)
                                     }
+                                for (dirType in childElements(child, "direction-type")) {
+                                    for (dynEl in childElements(dirType, "dynamics")) {
+                                        val firstDyn = childElements(dynEl).firstOrNull()?.tagName
+                                        if (!firstDyn.isNullOrBlank() && firstDyn != "other-dynamics") {
+                                            dynamics.add(DynamicMarking(tick = cursorTick, label = firstDyn))
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -232,6 +241,7 @@ object MusicXmlImporter {
             keySignatures = keySignatures.sortedBy { it.tick }.ifEmpty { listOf(KeySigChange(0L, 0, false)) },
             totalTicks = maxTick,
             durationMs = TempoMap.tickToMs(maxTick, tempoChanges, TARGET_TPQ),
+            dynamics = dynamics.sortedBy { it.tick },
         )
     }
 

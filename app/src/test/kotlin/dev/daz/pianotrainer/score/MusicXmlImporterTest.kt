@@ -21,7 +21,7 @@ class MusicXmlImporterTest {
                 <time><beats>4</beats><beat-type>4</beat-type></time>
                 <staves>2</staves>
               </attributes>
-              <direction><sound tempo="96"/></direction>
+              <direction><direction-type><dynamics><mf/></dynamics></direction-type><sound tempo="96"/></direction>
               <note>
                 <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
                 <duration>2</duration>
@@ -53,6 +53,8 @@ class MusicXmlImporterTest {
 
         assertEquals("Finger Study", score.title)
         assertEquals(96.0, score.initialBpm, 0.1)
+        assertEquals(1, score.dynamics.size)
+        assertEquals("mf", score.dynamics[0].label)
         assertEquals(1, score.initialKeySignature.sharpsFlats)
         assertEquals(4, score.initialTimeSignature.numerator)
         assertEquals(2, score.parts.size)

@@ -28,9 +28,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.NoteDurationClassifier
+import dev.daz.pianotrainer.score.NoteVisualDuration
 import dev.daz.pianotrainer.score.PracticeSnapshot
 import dev.daz.pianotrainer.score.PracticeStep
 import dev.daz.pianotrainer.score.PreparedScore
@@ -51,14 +53,35 @@ private val LoopPendingBorder = Color(0xFFC98A00)
 private val LoopActiveFill = Color(0x181E9E5A)
 private val LoopActiveBorder = Color(0xFF1E9E5A)
 
+// Bravura SMuFL codepoints
+private object Smufl {
+    const val TREBLE_CLEF = "\uE050"
+    const val BASS_CLEF = "\uE062"
+    const val FLAT = "\uE260"
+    const val SHARP = "\uE262"
+    const val REST_WHOLE = "\uE4E3"
+    const val REST_HALF = "\uE4E4"
+    const val REST_QUARTER = "\uE4E5"
+    const val REST_EIGHTH = "\uE4E6"
+    const val REST_SIXTEENTH = "\uE4E7"
+}
+
+private data class StemAnchor(
+    val stepIndex: Int,
+    val clef: StaffClef,
+    val x: Float,
+    val stemX: Float,
+    val noteY: Float,
+    val stemUp: Boolean,
+    val beatBucket: Int,
+    val duration: NoteVisualDuration,
+    val color: Color,
+)
+
 /**
  * Vertically scrollable sheet-music view made of stationary 4-measure grand-staff systems.
- *
- * - Never shifts notes sideways while playing.
- * - Scroll freely up/down through the entire piece to read ahead or select multi-bar loops.
- * - Smoothly scrolls only when the active measure moves to a different system.
- * - Renders hollow whole/half notes, dotted notes, eighth/sixteenth flags, whole-measure rests,
- *   engraved fingering numbers (1–5), and live right/wrong feedback.
+ * Engraved with the bundled Bravura SMuFL font, eighth/sixteenth beaming, SMuFL rests,
+ * mid-piece key/time changes, dynamics, fingering numbers (1–5), and live right/wrong feedback.
  */
 @Composable
 fun SheetMusicView(
@@ -77,6 +100,11 @@ fun SheetMusicView(
         return
     }
 
+    val context = LocalContext.current
+    val bravuraTypeface = remember(context) {
+        runCatching { Typeface.createFromAsset(context.assets, "fonts/Bravura.otf") }.getOrNull()
+    }
+
     val measureNumbers = remember(steps) { steps.map { it.measureNumber }.distinct() }
     val systems = remember(measureNumbers, measuresPerSystem) {
         measureNumbers.chunked(measuresPerSystem.coerceAtLeast(1))
@@ -84,6 +112,9 @@ fun SheetMusicView(
     val stepsByMeasure = remember(steps) { steps.groupBy { it.measureNumber } }
     val stepPositionByTick = remember(steps) {
         steps.withIndex().associate { (idx, s) -> s.startTick to idx }
+    }
+    val measureStartByNum = remember(prepared) {
+        prepared.measures.associate { it.number to it.startTick }
     }
 
     val activeIdx = snapshot.stepIndex.coerceIn(0, steps.lastIndex)
@@ -93,9 +124,6 @@ fun SheetMusicView(
     }
 
     val listState = rememberLazyListState()
-
-    // Only auto-scroll when crossing onto a new system (not on every note press),
-    // and never fight the user while they are selecting a loop range.
     LaunchedEffect(activeSystemIdx, isSelectingLoop) {
         if (!isSelectingLoop && systems.isNotEmpty()) {
             val visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index }
@@ -111,21 +139,37 @@ fun SheetMusicView(
             typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         }
     }
-    val glyphPaint = remember {
+    val timeSigPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(24, 26, 31)
             textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         }
     }
-    val accidentalPaint = remember {
+    val musicPaint = remember(bravuraTypeface) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(24, 26, 31)
+            textAlign = Paint.Align.CENTER
+            if (bravuraTypeface != null) typeface = bravuraTypeface
+        }
+    }
+    val accidentalPaint = remember(bravuraTypeface) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
+            if (bravuraTypeface != null) typeface = bravuraTypeface
         }
     }
     val fingeringPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+    }
+    val dynamicsPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(34, 38, 46)
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
         }
     }
 
@@ -149,16 +193,20 @@ fun SheetMusicView(
                 measuresPerSystem = measuresPerSystem,
                 stepsByMeasure = stepsByMeasure,
                 stepPositionByTick = stepPositionByTick,
+                measureStartByNum = measureStartByNum,
                 activeIdx = activeIdx,
                 snapshot = snapshot,
+                hasBravura = bravuraTypeface != null,
                 isSelectingLoop = isSelectingLoop,
                 pendingLoopRange = pendingLoopRange,
                 activeLoopRange = activeLoopRange,
                 onMeasureTapped = onMeasureTapped,
                 labelPaint = labelPaint,
-                glyphPaint = glyphPaint,
+                timeSigPaint = timeSigPaint,
+                musicPaint = musicPaint,
                 accidentalPaint = accidentalPaint,
                 fingeringPaint = fingeringPaint,
+                dynamicsPaint = dynamicsPaint,
             )
         }
     }
@@ -173,23 +221,27 @@ private fun GrandStaffSystemRow(
     measuresPerSystem: Int,
     stepsByMeasure: Map<Int, List<PracticeStep>>,
     stepPositionByTick: Map<Long, Int>,
+    measureStartByNum: Map<Int, Long>,
     activeIdx: Int,
     snapshot: PracticeSnapshot,
+    hasBravura: Boolean,
     isSelectingLoop: Boolean,
     pendingLoopRange: IntRange?,
     activeLoopRange: IntRange?,
     onMeasureTapped: ((Int) -> Unit)?,
     labelPaint: Paint,
-    glyphPaint: Paint,
+    timeSigPaint: Paint,
+    musicPaint: Paint,
     accidentalPaint: Paint,
     fingeringPaint: Paint,
+    dynamicsPaint: Paint,
 ) {
     val measureHitBoxes = remember { mutableListOf<Pair<Int, Rect>>() }
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(210.dp)
+            .height(216.dp)
             .background(PaperBg)
             .pointerInput(isSelectingLoop, onMeasureTapped) {
                 if (isSelectingLoop && onMeasureTapped != null) {
@@ -208,19 +260,23 @@ private fun GrandStaffSystemRow(
         val staffSpacing = (h / 17.5f).coerceIn(11f, 22f)
         val halfStep = staffSpacing / 2f
         val staffHeight = staffSpacing * 4f
-        val interStaffGap = staffSpacing * 4.2f
+        val interStaffGap = staffSpacing * 4.4f
         val grandHeight = staffHeight * 2f + interStaffGap
         val trebleTopY = (h - grandHeight) / 2f
         val bassTopY = trebleTopY + staffHeight + interStaffGap
+        val dynamicsY = trebleTopY + staffHeight + interStaffGap * 0.54f
 
         val leftMargin = (w * 0.03f).coerceIn(28f, 52f)
         val rightMargin = w - leftMargin
-        val keySig = prepared.score.initialKeySignature
-        val ts = prepared.score.initialTimeSignature
-        val tpq = prepared.score.ticksPerQuarter
+        val score = prepared.score
+        val tpq = score.ticksPerQuarter.coerceAtLeast(1)
         val noteRx = staffSpacing * 0.60f
         val noteRy = staffSpacing * 0.43f
-        val stemHeight = staffSpacing * 3.1f
+        val stemHeight = staffSpacing * 3.15f
+
+        val firstMeasureTick = measureStartByNum[sysMeasures.first()] ?: 0L
+        val sysKeySig = score.keySignatures.lastOrNull { it.tick <= firstMeasureTick } ?: score.initialKeySignature
+        val sysTimeSig = score.timeSignatures.lastOrNull { it.tick <= firstMeasureTick } ?: score.initialTimeSignature
 
         fun yForDiatonic(diatonicIndex: Int, clef: StaffClef): Float {
             return if (clef == StaffClef.TREBLE) {
@@ -240,43 +296,53 @@ private fun GrandStaffSystemRow(
             drawLine(StaffLineColor, Offset(leftMargin, by), Offset(rightMargin, by), strokeWidth = 1.5f)
         }
 
-        // Clefs
-        glyphPaint.textSize = staffSpacing * 4.7f
-        drawContext.canvas.nativeCanvas.drawText(
-            "\uD834\uDD1E", // 𝄞
-            leftMargin + staffSpacing * 1.5f,
-            trebleTopY + staffHeight * 0.96f,
-            glyphPaint,
-        )
-        glyphPaint.textSize = staffSpacing * 3.7f
-        drawContext.canvas.nativeCanvas.drawText(
-            "\uD834\uDD22", // 𝄢
-            leftMargin + staffSpacing * 1.5f,
-            bassTopY + staffHeight * 0.78f,
-            glyphPaint,
-        )
-
-        // Key signature
-        var headerX = leftMargin + staffSpacing * 3.2f
-        val keySymbol = if (keySig.sharpsFlats > 0) "♯" else "♭"
-        glyphPaint.textSize = staffSpacing * 1.85f
-        val trebleKeyPos = NotationMapper.keySignaturePositions(keySig.sharpsFlats, StaffClef.TREBLE)
-        val bassKeyPos = NotationMapper.keySignaturePositions(keySig.sharpsFlats, StaffClef.BASS)
-        for (k in trebleKeyPos.indices) {
-            val x = headerX + k * (staffSpacing * 0.75f)
-            drawContext.canvas.nativeCanvas.drawText(keySymbol, x, yForDiatonic(trebleKeyPos[k], StaffClef.TREBLE) + staffSpacing * 0.52f, glyphPaint)
-            drawContext.canvas.nativeCanvas.drawText(keySymbol, x, yForDiatonic(bassKeyPos[k], StaffClef.BASS) + staffSpacing * 0.52f, glyphPaint)
+        // Clefs (Bravura SMuFL glyphs sit on exact musical baselines: G4 line = index 3, F3 line = index 1)
+        musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
+        if (hasBravura) {
+            musicPaint.textSize = staffSpacing * 4.0f
+            drawContext.canvas.nativeCanvas.drawText(
+                Smufl.TREBLE_CLEF,
+                leftMargin + staffSpacing * 1.5f,
+                trebleTopY + staffSpacing * 3.0f, // G4 line
+                musicPaint,
+            )
+            drawContext.canvas.nativeCanvas.drawText(
+                Smufl.BASS_CLEF,
+                leftMargin + staffSpacing * 1.5f,
+                bassTopY + staffSpacing * 1.0f, // F3 line
+                musicPaint,
+            )
+        } else {
+            musicPaint.textSize = staffSpacing * 4.6f
+            drawContext.canvas.nativeCanvas.drawText("\uD834\uDD1E", leftMargin + staffSpacing * 1.5f, trebleTopY + staffHeight * 0.96f, musicPaint)
+            musicPaint.textSize = staffSpacing * 3.7f
+            drawContext.canvas.nativeCanvas.drawText("\uD834\uDD22", leftMargin + staffSpacing * 1.5f, bassTopY + staffHeight * 0.78f, musicPaint)
         }
-        headerX += trebleKeyPos.size * (staffSpacing * 0.75f) + staffSpacing * 0.6f
+
+        // Key signature on system header
+        var headerX = leftMargin + staffSpacing * 3.1f
+        val sharpGlyph = if (hasBravura) Smufl.SHARP else "♯"
+        val flatGlyph = if (hasBravura) Smufl.FLAT else "♭"
+        val keyGlyph = if (sysKeySig.sharpsFlats > 0) sharpGlyph else flatGlyph
+        musicPaint.textSize = if (hasBravura) staffSpacing * 3.8f else staffSpacing * 1.85f
+        val yOffset = if (hasBravura) 0f else staffSpacing * 0.52f
+        val trebleKeyPos = NotationMapper.keySignaturePositions(sysKeySig.sharpsFlats, StaffClef.TREBLE)
+        val bassKeyPos = NotationMapper.keySignaturePositions(sysKeySig.sharpsFlats, StaffClef.BASS)
+        for (k in trebleKeyPos.indices) {
+            val x = headerX + k * (staffSpacing * 0.78f)
+            drawContext.canvas.nativeCanvas.drawText(keyGlyph, x, yForDiatonic(trebleKeyPos[k], StaffClef.TREBLE) + yOffset, musicPaint)
+            drawContext.canvas.nativeCanvas.drawText(keyGlyph, x, yForDiatonic(bassKeyPos[k], StaffClef.BASS) + yOffset, musicPaint)
+        }
+        headerX += trebleKeyPos.size * (staffSpacing * 0.78f) + staffSpacing * 0.65f
 
         // Time signature on first system only
         if (sysIdx == 0) {
-            glyphPaint.textSize = staffSpacing * 2.15f
+            timeSigPaint.textSize = staffSpacing * 2.25f
             for (topY in listOf(trebleTopY, bassTopY)) {
-                drawContext.canvas.nativeCanvas.drawText(ts.numerator.toString(), headerX + staffSpacing * 0.4f, topY + staffSpacing * 1.78f, glyphPaint)
-                drawContext.canvas.nativeCanvas.drawText(ts.denominator.toString(), headerX + staffSpacing * 0.4f, topY + staffSpacing * 3.78f, glyphPaint)
+                drawContext.canvas.nativeCanvas.drawText(sysTimeSig.numerator.toString(), headerX + staffSpacing * 0.45f, topY + staffSpacing * 1.82f, timeSigPaint)
+                drawContext.canvas.nativeCanvas.drawText(sysTimeSig.denominator.toString(), headerX + staffSpacing * 0.45f, topY + staffSpacing * 3.82f, timeSigPaint)
             }
-            headerX += staffSpacing * 1.9f
+            headerX += staffSpacing * 1.95f
         } else {
             headerX += staffSpacing * 0.5f
         }
@@ -284,10 +350,16 @@ private fun GrandStaffSystemRow(
         val contentWidth = (rightMargin - headerX).coerceAtLeast(100f)
         val measureWidth = contentWidth / measuresPerSystem.toFloat()
 
+        var prevKeySig = sysKeySig
+        var prevTimeSig = sysTimeSig
+
         for (mCol in sysMeasures.indices) {
             val mNum = sysMeasures[mCol]
             val mStartX = headerX + mCol * measureWidth
             val mEndX = mStartX + measureWidth
+            val mStartTick = measureStartByNum[mNum] ?: 0L
+            val mKeySig = score.keySignatures.lastOrNull { it.tick <= mStartTick } ?: score.initialKeySignature
+            val mTimeSig = score.timeSignatures.lastOrNull { it.tick <= mStartTick } ?: score.initialTimeSignature
 
             val mRect = Rect(
                 left = mStartX,
@@ -320,33 +392,71 @@ private fun GrandStaffSystemRow(
                 strokeWidth = if (mNum == lastMeasureNumber) 3.8f else 1.8f,
             )
 
+            // Inline mid-piece key / time signature changes
+            var noteAreaStart = mStartX + staffSpacing * 1.25f
+            if (mCol > 0 && mKeySig.sharpsFlats != prevKeySig.sharpsFlats) {
+                val inlineGlyph = if (mKeySig.sharpsFlats > 0) sharpGlyph else flatGlyph
+                musicPaint.textSize = if (hasBravura) staffSpacing * 3.4f else staffSpacing * 1.65f
+                val tk = NotationMapper.keySignaturePositions(mKeySig.sharpsFlats, StaffClef.TREBLE)
+                val bk = NotationMapper.keySignaturePositions(mKeySig.sharpsFlats, StaffClef.BASS)
+                for (k in tk.indices) {
+                    val x = noteAreaStart + k * (staffSpacing * 0.68f)
+                    drawContext.canvas.nativeCanvas.drawText(inlineGlyph, x, yForDiatonic(tk[k], StaffClef.TREBLE) + yOffset, musicPaint)
+                    drawContext.canvas.nativeCanvas.drawText(inlineGlyph, x, yForDiatonic(bk[k], StaffClef.BASS) + yOffset, musicPaint)
+                }
+                noteAreaStart += tk.size * (staffSpacing * 0.68f) + staffSpacing * 0.6f
+            }
+            if (mCol > 0 && (mTimeSig.numerator != prevTimeSig.numerator || mTimeSig.denominator != prevTimeSig.denominator)) {
+                timeSigPaint.textSize = staffSpacing * 2.0f
+                for (topY in listOf(trebleTopY, bassTopY)) {
+                    drawContext.canvas.nativeCanvas.drawText(mTimeSig.numerator.toString(), noteAreaStart, topY + staffSpacing * 1.78f, timeSigPaint)
+                    drawContext.canvas.nativeCanvas.drawText(mTimeSig.denominator.toString(), noteAreaStart, topY + staffSpacing * 3.78f, timeSigPaint)
+                }
+                noteAreaStart += staffSpacing * 1.4f
+            }
+            prevKeySig = mKeySig
+            prevTimeSig = mTimeSig
+
             val measureSteps = stepsByMeasure[mNum].orEmpty()
-            val restW = staffSpacing * 1.15f
-            val restH = staffSpacing * 0.46f
             val midX = mStartX + measureWidth / 2f
 
+            // Whole-measure rest helper using Bravura SMuFL glyphs (or crisp fallback bar)
+            fun drawWholeMeasureRest(topY: Float, alpha: Float = 1f) {
+                if (hasBravura) {
+                    musicPaint.textSize = staffSpacing * 3.9f
+                    musicPaint.color = android.graphics.Color.argb((alpha * 255).toInt(), 24, 26, 31)
+                    drawContext.canvas.nativeCanvas.drawText(Smufl.REST_WHOLE, midX, topY + staffSpacing, musicPaint)
+                    musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
+                } else {
+                    drawRect(InkColor.copy(alpha = alpha), Offset(midX - staffSpacing * 0.58f, topY + staffSpacing), Size(staffSpacing * 1.15f, staffSpacing * 0.46f))
+                }
+            }
+
             if (measureSteps.isEmpty()) {
-                drawRect(InkColor, Offset(midX - restW / 2f, trebleTopY + staffSpacing), Size(restW, restH))
-                drawRect(InkColor, Offset(midX - restW / 2f, bassTopY + staffSpacing), Size(restW, restH))
+                drawWholeMeasureRest(trebleTopY)
+                drawWholeMeasureRest(bassTopY)
                 continue
             }
 
             if (measureSteps.none { s -> s.notes.any { it.clef == StaffClef.TREBLE } }) {
-                drawRect(InkColor.copy(alpha = 0.78f), Offset(midX - restW / 2f, trebleTopY + staffSpacing), Size(restW, restH))
+                drawWholeMeasureRest(trebleTopY, alpha = 0.85f)
             }
             if (measureSteps.none { s -> s.notes.any { it.clef == StaffClef.BASS } }) {
-                drawRect(InkColor.copy(alpha = 0.78f), Offset(midX - restW / 2f, bassTopY + staffSpacing), Size(restW, restH))
+                drawWholeMeasureRest(bassTopY, alpha = 0.85f)
             }
 
-            val padX = staffSpacing * 1.3f
-            val innerW = (measureWidth - padX * 2f).coerceAtLeast(24f)
+            val innerW = (mEndX - staffSpacing * 1.1f - noteAreaStart).coerceAtLeast(24f)
+
+            // Collect short-note stem anchors to draw clean angled beams per beat & clef.
+            val beamAnchors = mutableListOf<StemAnchor>()
+            val drawnDynamics = HashSet<Long>()
 
             for (localIdx in measureSteps.indices) {
                 val step = measureSteps[localIdx]
                 val x = if (measureSteps.size == 1) {
-                    mStartX + measureWidth / 2f
+                    noteAreaStart + innerW / 2f
                 } else {
-                    mStartX + padX + (innerW * localIdx) / measureSteps.size.toFloat() + (innerW / (measureSteps.size * 2f))
+                    noteAreaStart + (innerW * localIdx) / measureSteps.size.toFloat() + (innerW / (measureSteps.size * 2f))
                 }
 
                 val stepPos = stepPositionByTick[step.startTick] ?: -1
@@ -359,6 +469,18 @@ private fun GrandStaffSystemRow(
                         size = Size(cursorW, grandHeight + staffSpacing * 1.8f),
                     )
                 }
+
+                // Draw any MusicXML dynamic marking (p, mf, f, etc.) anchored near this step.
+                val nextTick = measureSteps.getOrNull(localIdx + 1)?.startTick ?: (mStartTick + tpq * 16L)
+                val dyn = score.dynamics.firstOrNull { d -> d.tick >= step.startTick && d.tick < nextTick && d.tick !in drawnDynamics }
+                if (dyn != null) {
+                    drawnDynamics.add(dyn.tick)
+                    dynamicsPaint.textSize = (staffSpacing * 1.45f).coerceIn(18f, 26f)
+                    drawContext.canvas.nativeCanvas.drawText(dyn.label, x, dynamicsY, dynamicsPaint)
+                }
+
+                val beatBucket = ((step.startTick - mStartTick) / tpq.toLong()).toInt()
+                val shortNotesByClef = HashMap<StaffClef, MutableList<StemAnchor>>()
 
                 for (note in step.notes) {
                     val y = yForDiatonic(note.spelled.diatonicIndex, note.clef)
@@ -383,20 +505,15 @@ private fun GrandStaffSystemRow(
                         )
                     }
 
-                    // Accidental
+                    // Accidental (Bravura SMuFL sharp / flat)
                     if (note.spelled.showAccidental && note.spelled.accidental != 0) {
-                        accidentalPaint.textSize = staffSpacing * 1.7f
-                        accidentalPaint.color = android.graphics.Color.argb(
-                            (color.alpha * 255).toInt(),
-                            (color.red * 255).toInt(),
-                            (color.green * 255).toInt(),
-                            (color.blue * 255).toInt(),
-                        )
-                        val sym = if (note.spelled.accidental > 0) "♯" else "♭"
-                        drawContext.canvas.nativeCanvas.drawText(sym, x - noteRx * 2.0f, y + staffSpacing * 0.5f, accidentalPaint)
+                        accidentalPaint.textSize = if (hasBravura) staffSpacing * 3.7f else staffSpacing * 1.7f
+                        accidentalPaint.color = color.toArgb()
+                        val sym = if (note.spelled.accidental > 0) sharpGlyph else flatGlyph
+                        val ayOff = if (hasBravura) 0f else staffSpacing * 0.5f
+                        drawContext.canvas.nativeCanvas.drawText(sym, x - noteRx * 1.95f, y + ayOff, accidentalPaint)
                     }
 
-                    // Notehead (hollow for whole/half, filled for quarter/eighth/sixteenth)
                     drawNotehead(
                         center = Offset(x, y),
                         rx = if (shape.isHollow) noteRx * 1.08f else noteRx,
@@ -406,7 +523,6 @@ private fun GrandStaffSystemRow(
                         tilted = shape.hasStem,
                     )
 
-                    // Augmentation dot (dotted half / dotted quarter)
                     if (shape.dotted) {
                         drawCircle(
                             color = color,
@@ -415,7 +531,6 @@ private fun GrandStaffSystemRow(
                         )
                     }
 
-                    // Stem + flags (for half, quarter, eighth, sixteenth)
                     if (shape.hasStem) {
                         val midLine = if (note.clef == StaffClef.TREBLE) {
                             NotationMapper.TREBLE_BOTTOM_LINE + 4
@@ -424,18 +539,26 @@ private fun GrandStaffSystemRow(
                         }
                         val stemUp = note.spelled.diatonicIndex < midLine
                         val stemX = if (stemUp) x + noteRx - 1.2f else x - noteRx + 1.2f
-                        val stemEndY = if (stemUp) y - stemHeight else y + stemHeight
-                        drawLine(color = color, start = Offset(stemX, y), end = Offset(stemX, stemEndY), strokeWidth = 2.3f)
-
-                        for (f in 0 until shape.flagCount) {
-                            drawFlag(
-                                stemX = stemX,
-                                startY = if (stemUp) stemEndY + f * staffSpacing * 0.72f else stemEndY - f * staffSpacing * 0.72f,
-                                stemUp = stemUp,
-                                spacing = staffSpacing,
-                                color = color,
-                            )
+                        val isShort = shape.duration == NoteVisualDuration.EIGHTH || shape.duration == NoteVisualDuration.SIXTEENTH
+                        if (isShort) {
+                            val anchor = StemAnchor(stepPos, note.clef, x, stemX, y, stemUp, beatBucket, shape.duration, color)
+                            shortNotesByClef.getOrPut(note.clef) { mutableListOf() }.add(anchor)
+                        } else {
+                            val stemEndY = if (stemUp) y - stemHeight else y + stemHeight
+                            drawLine(color = color, start = Offset(stemX, y), end = Offset(stemX, stemEndY), strokeWidth = 2.3f)
                         }
+                    }
+                }
+
+                // For beaming, record the outermost anchor per clef on this step.
+                for ((_, list) in shortNotesByClef) {
+                    val primary = if (list.first().stemUp) list.minBy { it.noteY } else list.maxBy { it.noteY }
+                    beamAnchors.add(primary)
+                    // Draw vertical connectors between chord notes on same short step.
+                    if (list.size > 1) {
+                        val topY = list.minOf { it.noteY }
+                        val botY = list.maxOf { it.noteY }
+                        drawLine(primary.color, Offset(primary.stemX, topY), Offset(primary.stemX, botY), strokeWidth = 2.3f)
                     }
                 }
 
@@ -480,8 +603,7 @@ private fun GrandStaffSystemRow(
                     )
                 }
 
-                // Draw subtle inline rest mark if one hand is silent on this step
-                // (and not still sustaining an earlier note across this tick).
+                // Inline SMuFL rest glyph if one hand is silent on this step (and not sustaining).
                 val hasTrebleNow = step.notes.any { it.clef == StaffClef.TREBLE }
                 val hasBassNow = step.notes.any { it.clef == StaffClef.BASS }
                 if (!hasTrebleNow || !hasBassNow) {
@@ -491,23 +613,12 @@ private fun GrandStaffSystemRow(
                     val sustainingBass = hasBassNow || measureSteps.take(localIdx).any { prev ->
                         prev.notes.any { it.clef == StaffClef.BASS && it.event.endTick > step.startTick }
                     }
-                    val smallRestW = staffSpacing * 0.72f
-                    val smallRestH = staffSpacing * 0.34f
-                    val restColor = if (isActive) NoteExpected.copy(alpha = 0.55f) else InkColor.copy(alpha = 0.45f)
+                    val restColor = if (isActive) NoteExpected.copy(alpha = 0.72f) else InkColor.copy(alpha = 0.58f)
                     if (!sustainingTreble && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.TREBLE } }) {
-                        // Half-rest style marker sitting on middle line (line 3 = trebleTopY + 2 * staffSpacing)
-                        drawRect(
-                            color = restColor,
-                            topLeft = Offset(x - smallRestW / 2f, trebleTopY + staffSpacing * 2f - smallRestH),
-                            size = Size(smallRestW, smallRestH),
-                        )
+                        drawInlineRest(trebleTopY, staffSpacing, x, hasBravura, musicPaint, restColor)
                     }
                     if (!sustainingBass && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.BASS } }) {
-                        drawRect(
-                            color = restColor,
-                            topLeft = Offset(x - smallRestW / 2f, bassTopY + staffSpacing * 2f - smallRestH),
-                            size = Size(smallRestW, smallRestH),
-                        )
+                        drawInlineRest(bassTopY, staffSpacing, x, hasBravura, musicPaint, restColor)
                     }
                 }
 
@@ -515,25 +626,102 @@ private fun GrandStaffSystemRow(
                 if (isActive && snapshot.wrongPitches.isNotEmpty()) {
                     for (wrongPitch in snapshot.wrongPitches) {
                         val wrongClef = if (wrongPitch < 60) StaffClef.BASS else StaffClef.TREBLE
-                        val spelled = NotationMapper.spellPitch(wrongPitch, keySig.sharpsFlats)
+                        val spelled = NotationMapper.spellPitch(wrongPitch, mKeySig.sharpsFlats)
                         val wy = yForDiatonic(spelled.diatonicIndex, wrongClef)
                         val ledgers = NotationMapper.ledgerLinePositions(spelled.diatonicIndex, wrongClef)
                         for (lPos in ledgers) {
                             val ly = yForDiatonic(lPos, wrongClef)
-                            drawLine(
-                                color = NoteWrong.copy(alpha = 0.85f),
-                                start = Offset(x - noteRx * 1.55f, ly),
-                                end = Offset(x + noteRx * 1.55f, ly),
-                                strokeWidth = 1.9f,
-                            )
+                            drawLine(NoteWrong.copy(alpha = 0.85f), Offset(x - noteRx * 1.55f, ly), Offset(x + noteRx * 1.55f, ly), strokeWidth = 1.9f)
                         }
                         drawNotehead(center = Offset(x, wy), rx = noteRx, ry = noteRy, color = NoteWrong, hollow = false, tilted = true)
+                    }
+                }
+            }
+
+            // Render beams for consecutive short notes grouped by (clef, beatBucket),
+            // or individual curved flags for isolated short notes.
+            val beamGroups = beamAnchors.groupBy { it.clef to it.beatBucket }
+            for ((_, group) in beamGroups) {
+                val sorted = group.sortedBy { it.x }
+                if (sorted.size == 1) {
+                    val a = sorted.first()
+                    val stemEndY = if (a.stemUp) a.noteY - stemHeight else a.noteY + stemHeight
+                    drawLine(a.color, Offset(a.stemX, a.noteY), Offset(a.stemX, stemEndY), strokeWidth = 2.3f)
+                    val flagCount = if (a.duration == NoteVisualDuration.SIXTEENTH) 2 else 1
+                    for (f in 0 until flagCount) {
+                        val fy = if (a.stemUp) stemEndY + f * staffSpacing * 0.72f else stemEndY - f * staffSpacing * 0.72f
+                        drawFlag(a.stemX, fy, a.stemUp, staffSpacing, a.color)
+                    }
+                } else {
+                    val groupUp = sorted.count { it.stemUp } >= (sorted.size + 1) / 2
+                    val first = sorted.first()
+                    val last = sorted.last()
+                    val beamYStart = if (groupUp) sorted.minOf { it.noteY } - stemHeight else sorted.maxOf { it.noteY } + stemHeight
+                    val rawSlope = (last.noteY - first.noteY) / (last.x - first.x).coerceAtLeast(1f)
+                    val slope = rawSlope.coerceIn(-0.22f, 0.22f)
+                    val beamThickness = (staffSpacing * 0.34f).coerceIn(4f, 7f)
+                    val beamColor = if (sorted.any { it.stepIndex == activeIdx && !snapshot.isComplete }) NoteExpected else InkColor
+
+                    fun beamYAt(px: Float): Float = beamYStart + (px - first.x) * slope
+
+                    for (a in sorted) {
+                        val endY = beamYAt(a.stemX)
+                        drawLine(a.color, Offset(a.stemX, a.noteY), Offset(a.stemX, endY), strokeWidth = 2.3f)
+                    }
+                    // Primary beam
+                    drawLine(beamColor, Offset(first.stemX, beamYAt(first.stemX)), Offset(last.stemX, beamYAt(last.stemX)), strokeWidth = beamThickness)
+
+                    // Secondary beam segments for sixteenth notes
+                    val secOffset = if (groupUp) beamThickness * 1.65f else -beamThickness * 1.65f
+                    for (idx in 0 until sorted.lastIndex) {
+                        val a = sorted[idx]
+                        val b = sorted[idx + 1]
+                        if (a.duration == NoteVisualDuration.SIXTEENTH && b.duration == NoteVisualDuration.SIXTEENTH) {
+                            drawLine(
+                                beamColor,
+                                Offset(a.stemX, beamYAt(a.stemX) + secOffset),
+                                Offset(b.stemX, beamYAt(b.stemX) + secOffset),
+                                strokeWidth = beamThickness * 0.85f,
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private fun DrawScope.drawInlineRest(
+    topY: Float,
+    staffSpacing: Float,
+    x: Float,
+    hasBravura: Boolean,
+    musicPaint: Paint,
+    color: Color,
+) {
+    if (hasBravura) {
+        musicPaint.textSize = staffSpacing * 3.9f
+        musicPaint.color = color.toArgb()
+        drawContext.canvas.nativeCanvas.drawText(
+            Smufl.REST_QUARTER,
+            x,
+            topY + staffSpacing * 2.0f,
+            musicPaint,
+        )
+        musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
+    } else {
+        val restW = staffSpacing * 0.72f
+        val restH = staffSpacing * 0.34f
+        drawRect(color = color, topLeft = Offset(x - restW / 2f, topY + staffSpacing * 2f - restH), size = Size(restW, restH))
+    }
+}
+
+private fun Color.toArgb(): Int = android.graphics.Color.argb(
+    (alpha * 255).toInt(),
+    (red * 255).toInt(),
+    (green * 255).toInt(),
+    (blue * 255).toInt(),
+)
 
 private fun DrawScope.drawNotehead(
     center: Offset,
@@ -546,23 +734,10 @@ private fun DrawScope.drawNotehead(
     val angle = if (tilted) -18f else 0f
     rotate(degrees = angle, pivot = center) {
         if (hollow) {
-            drawOval(
-                color = PaperBg,
-                topLeft = Offset(center.x - rx, center.y - ry),
-                size = Size(rx * 2f, ry * 2f),
-            )
-            drawOval(
-                color = color,
-                topLeft = Offset(center.x - rx, center.y - ry),
-                size = Size(rx * 2f, ry * 2f),
-                style = Stroke(width = 2.8f),
-            )
+            drawOval(color = PaperBg, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2f, ry * 2f))
+            drawOval(color = color, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2f, ry * 2f), style = Stroke(width = 2.8f))
         } else {
-            drawOval(
-                color = color,
-                topLeft = Offset(center.x - rx, center.y - ry),
-                size = Size(rx * 2f, ry * 2f),
-            )
+            drawOval(color = color, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2f, ry * 2f))
         }
     }
 }
