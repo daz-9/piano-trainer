@@ -88,4 +88,58 @@ class NotationModelTest {
         assertEquals(NoteVisualShape(NoteVisualDuration.EIGHTH, false), NoteDurationClassifier.classify(240, tpq))
         assertEquals(NoteVisualShape(NoteVisualDuration.SIXTEENTH, false), NoteDurationClassifier.classify(120, tpq))
     }
+
+    @Test
+    fun crossStaffClefKeepsHandAssignmentWhilePreventingLedgerOverflow() {
+        assertEquals(StaffClef.TREBLE, NotationMapper.chooseClef(76, HandAssignment.LEFT))  // E5 -> treble
+        assertEquals(StaffClef.BASS, NotationMapper.chooseClef(60, HandAssignment.LEFT))    // C4 -> bass
+        assertEquals(StaffClef.BASS, NotationMapper.chooseClef(48, HandAssignment.RIGHT))   // C3 -> bass
+        assertEquals(StaffClef.TREBLE, NotationMapper.chooseClef(64, HandAssignment.RIGHT)) // E4 -> treble
+
+        val highLeftPart = ScorePart(
+            trackIndex = 0,
+            name = "LH High",
+            channels = setOf(0),
+            isPercussion = false,
+            notes = listOf(NoteEvent(79, 80, 0L, 480L, 0.0, 500.0, 0, 0)), // G5
+            defaultHand = HandAssignment.LEFT,
+        )
+        val score = Score(
+            title = "Cross-Staff Test",
+            smfFormat = 1,
+            ticksPerQuarter = 480,
+            parts = listOf(highLeftPart),
+            tempoChanges = TempoMap.build(emptyList(), 480),
+            timeSignatures = listOf(TimeSigChange(0L, 4, 4)),
+            keySignatures = listOf(KeySigChange(0L, 0, false)),
+            totalTicks = 480L,
+            durationMs = 500.0,
+        )
+        val note = NotationMapper.prepare(score).steps.first().notes.first()
+        assertEquals(HandAssignment.LEFT, note.hand)
+        assertEquals(StaffClef.TREBLE, note.clef)
+    }
+
+    @Test
+    fun verticalLayoutExpandsForExtremeHighAndLowPitches() {
+        val normal = SystemVerticalLayout.compute(emptyList())
+        val extremeNote = StaffNote(
+            event = NoteEvent(95, 80, 0L, 480L, 0.0, 500.0, 0, 0), // B6
+            hand = HandAssignment.RIGHT,
+            clef = StaffClef.TREBLE,
+            spelled = NotationMapper.spellPitch(95, 0),
+        )
+        val lowNote = StaffNote(
+            event = NoteEvent(34, 80, 0L, 480L, 0.0, 500.0, 0, 1), // Bb1
+            hand = HandAssignment.LEFT,
+            clef = StaffClef.BASS,
+            spelled = NotationMapper.spellPitch(34, 0),
+        )
+        val expanded = SystemVerticalLayout.compute(
+            listOf(PracticeStep(0, 0L, 1, 1.0, listOf(extremeNote, lowNote))),
+        )
+        assertTrue(expanded.topHeadroomSp > normal.topHeadroomSp)
+        assertTrue(expanded.bottomHeadroomSp > normal.bottomHeadroomSp)
+        assertTrue(expanded.totalHeightSp > normal.totalHeightSp)
+    }
 }

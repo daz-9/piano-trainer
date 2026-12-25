@@ -110,6 +110,58 @@ data class PreparedScore(
     val measures: List<MeasureInfo>,
 )
 
+/**
+ * Pure vertical spacing geometry (in staff-space units) for one grand-staff system.
+ * Expands automatically when a system has high/low ledger lines or cross-staff notes so
+ * nothing is ever clipped off the Canvas or collides with the opposite staff.
+ */
+data class SystemVerticalLayout(
+    val topHeadroomSp: Float,
+    val interStaffGapSp: Float,
+    val bottomHeadroomSp: Float,
+) {
+    /** Total system height in staff spaces (includes 4 spaces for treble + 4 for bass). */
+    val totalHeightSp: Float get() = topHeadroomSp + 4f + interStaffGapSp + 4f + bottomHeadroomSp
+
+    companion object {
+        private const val MIN_TOP_SP = 3.0f
+        private const val MIN_MID_SP = 4.6f
+        private const val MIN_BOTTOM_SP = 3.0f
+
+        fun compute(systemSteps: List<PracticeStep>): SystemVerticalLayout {
+            var trebleMax = NotationMapper.TREBLE_TOP_LINE
+            var trebleMin = NotationMapper.TREBLE_BOTTOM_LINE
+            var bassMax = NotationMapper.BASS_TOP_LINE
+            var bassMin = NotationMapper.BASS_BOTTOM_LINE
+
+            for (step in systemSteps) {
+                for (note in step.notes) {
+                    val d = note.spelled.diatonicIndex
+                    if (note.clef == StaffClef.TREBLE) {
+                        if (d > trebleMax) trebleMax = d
+                        if (d < trebleMin) trebleMin = d
+                    } else {
+                        if (d > bassMax) bassMax = d
+                        if (d < bassMin) bassMin = d
+                    }
+                }
+            }
+
+            // Extra 3.0 spaces above/below outermost note accommodates ledger lines, stems/beams, and fingering.
+            val aboveTrebleSp = ((trebleMax - NotationMapper.TREBLE_TOP_LINE).coerceAtLeast(0)) * 0.5f + 3.0f
+            val belowTrebleSp = ((NotationMapper.TREBLE_BOTTOM_LINE - trebleMin).coerceAtLeast(0)) * 0.5f
+            val aboveBassSp = ((bassMax - NotationMapper.BASS_TOP_LINE).coerceAtLeast(0)) * 0.5f
+            val belowBassSp = ((NotationMapper.BASS_BOTTOM_LINE - bassMin).coerceAtLeast(0)) * 0.5f + 3.0f
+
+            return SystemVerticalLayout(
+                topHeadroomSp = maxOf(MIN_TOP_SP, aboveTrebleSp),
+                interStaffGapSp = maxOf(MIN_MID_SP, belowTrebleSp + aboveBassSp + 3.2f),
+                bottomHeadroomSp = maxOf(MIN_BOTTOM_SP, belowBassSp),
+            )
+        }
+    }
+}
+
 object NotationMapper {
     // Chromatic pitch class (0..11) -> (diatonic offset 0..6, accidental -1/0/+1) for sharp keys.
     private val SHARP_MAP = arrayOf(
@@ -206,6 +258,17 @@ object NotationMapper {
     }
 
     /**
+     * Chooses the display clef for a note while preserving its logical hand assignment.
+     * Prevents extreme cross-staff passages (e.g. a left-hand part playing E5/G5/B5 or
+     * a right-hand part playing low bass notes) from piling ledger lines through the other staff.
+     */
+    fun chooseClef(pitch: Int, hand: HandAssignment): StaffClef = when (hand) {
+        HandAssignment.LEFT -> if (pitch >= 67) StaffClef.TREBLE else StaffClef.BASS   // G4+ crosses to treble
+        HandAssignment.RIGHT -> if (pitch <= 53) StaffClef.BASS else StaffClef.TREBLE  // F3- crosses to bass
+        HandAssignment.BOTH, HandAssignment.MUTE -> if (pitch < 60) StaffClef.BASS else StaffClef.TREBLE
+    }
+
+    /**
      * Returns diatonic indices where ledger lines must be drawn for a notehead on the given clef.
      */
     fun ledgerLinePositions(diatonicIndex: Int, clef: StaffClef): List<Int> {
@@ -267,7 +330,7 @@ object NotationMapper {
             val staffNotes = notesAtTick
                 .sortedBy { it.first.pitch }
                 .map { (event, hand) ->
-                    val clef = if (hand == HandAssignment.LEFT) StaffClef.BASS else StaffClef.TREBLE
+                    val clef = chooseClef(event.pitch, hand)
                     StaffNote(
                         event = event,
                         hand = hand,

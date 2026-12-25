@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.NoteDurationClassifier
@@ -39,6 +41,7 @@ import dev.daz.pianotrainer.score.PracticeSnapshot
 import dev.daz.pianotrainer.score.PracticeStep
 import dev.daz.pianotrainer.score.PreparedScore
 import dev.daz.pianotrainer.score.StaffClef
+import dev.daz.pianotrainer.score.SystemVerticalLayout
 
 // Real printed sheet-music paper palette
 private val PaperBg = Color(0xFFFAF8F3)
@@ -238,13 +241,22 @@ private fun GrandStaffSystemRow(
     fingeringPaint: Paint,
     dynamicsPaint: Paint,
 ) {
+    val verticalLayout = remember(sysMeasures, stepsByMeasure) {
+        val sysSteps = sysMeasures.flatMap { stepsByMeasure[it].orEmpty() }
+        SystemVerticalLayout.compute(sysSteps)
+    }
+    val density = LocalDensity.current
+    val baseStaffSpacingPx = with(density) { 10.5.dp.toPx() }.coerceIn(11f, 22f)
+    val rowHeightDp: Dp = with(density) {
+        maxOf(216.dp.toPx(), verticalLayout.totalHeightSp * baseStaffSpacingPx).toDp()
+    }
     val measureHitBoxes = remember { mutableListOf<Pair<Int, Rect>>() }
     val currentOnMeasureTapped by rememberUpdatedState(onMeasureTapped)
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(216.dp)
+            .height(rowHeightDp)
             .background(PaperBg)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
@@ -258,12 +270,13 @@ private fun GrandStaffSystemRow(
         measureHitBoxes.clear()
         if (w <= 0f || h <= 0f) return@Canvas
 
-        val staffSpacing = (h / 17.5f).coerceIn(11f, 22f)
+        val staffSpacing = baseStaffSpacingPx
         val halfStep = staffSpacing / 2f
         val staffHeight = staffSpacing * 4f
-        val interStaffGap = staffSpacing * 4.4f
+        val interStaffGap = verticalLayout.interStaffGapSp * staffSpacing
         val grandHeight = staffHeight * 2f + interStaffGap
-        val trebleTopY = (h - grandHeight) / 2f
+        val extraCenterOffset = ((h - verticalLayout.totalHeightSp * staffSpacing) / 2f).coerceAtLeast(0f)
+        val trebleTopY = verticalLayout.topHeadroomSp * staffSpacing + extraCenterOffset
         val bassTopY = trebleTopY + staffHeight + interStaffGap
         val dynamicsY = trebleTopY + staffHeight + interStaffGap * 0.54f
 
@@ -480,7 +493,12 @@ private fun GrandStaffSystemRow(
                     drawContext.canvas.nativeCanvas.drawText(dyn.label, x, dynamicsY, dynamicsPaint)
                 }
 
-                val beatBucket = ((step.startTick - mStartTick) / tpq.toLong()).toInt()
+                val beatTicks = if (mTimeSig.denominator == 8 && mTimeSig.numerator % 3 == 0) {
+                    (tpq.toLong() * 3L) / 2L
+                } else {
+                    ((tpq.toLong() * 4L) / mTimeSig.denominator.coerceAtLeast(1)).coerceAtLeast(1L)
+                }
+                val beatBucket = ((step.startTick - mStartTick) / beatTicks).toInt()
                 val shortNotesByClef = HashMap<StaffClef, MutableList<StemAnchor>>()
 
                 for (note in step.notes) {
@@ -661,7 +679,11 @@ private fun GrandStaffSystemRow(
                     val rawSlope = (last.noteY - first.noteY) / (last.x - first.x).coerceAtLeast(1f)
                     val slope = rawSlope.coerceIn(-0.22f, 0.22f)
                     val beamThickness = (staffSpacing * 0.34f).coerceIn(4f, 7f)
-                    val beamColor = if (sorted.any { it.stepIndex == activeIdx && !snapshot.isComplete }) NoteExpected else InkColor
+                    val beamColor = when {
+                        sorted.any { it.stepIndex == activeIdx && !snapshot.isComplete } -> NoteExpected
+                        sorted.all { it.stepIndex < activeIdx || snapshot.isComplete } -> NoteCompleted
+                        else -> InkColor
+                    }
 
                     fun beamYAt(px: Float): Float = beamYStart + (px - first.x) * slope
 

@@ -185,9 +185,15 @@ object MidiFileImporter {
             )
         }
 
-        val sortedTimeSigs = timeSignatures.sortedBy { it.tick }
+        val sortedTimeSigs = timeSignatures
+            .associateBy { it.tick }
+            .values
+            .sortedBy { it.tick }
             .ifEmpty { listOf(TimeSigChange(0L, 4, 4)) }
-        val sortedKeySigs = keySignatures.sortedBy { it.tick }
+        val sortedKeySigs = keySignatures
+            .associateBy { it.tick }
+            .values
+            .sortedBy { it.tick }
             .ifEmpty { listOf(KeySigChange(0L, 0, false)) }
 
         return Score(
