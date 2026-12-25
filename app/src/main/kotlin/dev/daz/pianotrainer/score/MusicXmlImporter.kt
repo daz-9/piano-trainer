@@ -76,7 +76,8 @@ object MusicXmlImporter {
         val doc = newDocBuilder().parse(ByteArrayInputStream(xmlBytes))
         doc.documentElement.normalize()
 
-        val title = textOfFirst(doc.documentElement, "work-title")
+        val title = childElements(doc.documentElement, "work").firstOrNull()
+            ?.let { textOfFirst(it, "work-title") }
             ?: textOfFirst(doc.documentElement, "movement-title")
             ?: fallbackTitle
 
