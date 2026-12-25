@@ -117,7 +117,9 @@ class PracticeEngine(
         pressedPitches.add(pitch)
         if (!isComplete && activeSteps.isNotEmpty()) {
             val expected = activeSteps[currentStepIndex].pitches
-            if (expected.isNotEmpty() && pressedPitches.containsAll(expected)) {
+            // Require the newly pressed pitch itself to be expected so a wrong key
+            // can never accidentally advance a step whose expected note is still held.
+            if (pitch in expected && pressedPitches.containsAll(expected)) {
                 // Keep currently held matched notes exempt from "wrong" feedback on the next step.
                 carryoverPitches.clear()
                 carryoverPitches.addAll(pressedPitches)
