@@ -10,7 +10,18 @@ A **non-gamified, Kotlin-first Android piano learning app** built around **real 
 - **MIDI only — NO microphone/audio input:** We do **not** listen to acoustic input via mic (`RECORD_AUDIO` must NOT be requested). All note/pedal detection comes exclusively from **MIDI** (`android.media.midi`).
 - **Primary transport: Bluetooth LE MIDI (BLE-MIDI).** Secondary transport: **USB MIDI** (class-compliant USB host). Both feed into a single unified MIDI abstraction layer.
 - **Language:** **Kotlin** wherever possible (UI, state, MIDI layer, music theory, exercise engine, persistence). Avoid C++/NDK unless a measured latency issue genuinely requires it.
-- **UI stack (planned):** Jetpack Compose + Material 3, landscape-first (tablet on music stand).
+- **UI stack (planned):** Jetpack Compose + **Material 3 Expressive (`M3E`, `material3:1.5.0`)**, dark-first, high-contrast landscape music-stand layout (`FLAG_KEEP_SCREEN_ON`).
+- **Selected MIDI & core libraries (locked in):**
+  - **BLE-MIDI & USB MIDI transport:** Native Android `android.media.midi` (`MidiManager` + `BluetoothLeScanner` → `openBluetoothDevice(...)`, `MidiManager.DeviceCallback` for USB hot-plug). Skip third-party BLE/USB drivers (`kshoji/*`, JUCE).
+  - **SMF (`.mid`) parsing & MIDI data model:** `dev.atsushieno:ktmidi:0.12.0` (Maven Central, Kotlin Multiplatform).
+  - **Reactive event stream:** `kotlinx-coroutines-android` (`StateFlow` / `SharedFlow`).
+
+### MVP Scope (Locked In)
+1. **MIDI Connection & Live Monitor** — In-app BLE-MIDI scanner/connector (Roland FP-10) with auto-reconnect, USB MIDI hot-plug, live 88-key visualizer (velocity + CC 64 sustain pedal), and toggleable raw MIDI debug view.
+2. **Score Library & `.mid` Song Practice** — **M3E** score selection menu, import `.mid`/`.midi` files (MuseScore and other web sources; see [docs/file-formats.md](docs/file-formats.md)), hand separation (Left / Right / Both via per-track assignment or split-point fallback), slow-down tempo control, A–B section looping, and wait-for-note vs tempo-guided visual playback.
+3. **Music-Stand Visual Style** — Dark-first, high-contrast landscape layout sized for the 12.4" `2560×1600` tablet with keep-screen-on during practice.
+
+*Deferred / post-MVP:* MusicXML (`.musicxml`/`.mxl`) rendering & import, grand-staff sight-reading drills, scales/arpeggios/chords drills, live chord detector, practice session log.
 
 ---
 
