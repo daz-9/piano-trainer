@@ -30,8 +30,10 @@ jobs:
           DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_B64" ]; then
-            mkdir -p "$HOME/.android"
-            echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            KS_PATH="$GITHUB_WORKSPACE/.ci-debug.keystore"
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_DEBUG_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            keytool -list -v -keystore "$KS_PATH" -storepass android | grep -E "Alias name|SHA256:"
           fi
 
       - name: Run unit tests

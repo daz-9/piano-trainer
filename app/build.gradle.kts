@@ -17,6 +17,21 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val envPath = System.getenv("ANDROID_DEBUG_KEYSTORE_PATH")
+            if (!envPath.isNullOrBlank()) {
+                val ks = file(envPath)
+                if (ks.exists()) {
+                    storeFile = ks
+                    storePassword = "android"
+                    keyAlias = "androiddebugkey"
+                    keyPassword = "android"
+                }
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
     }
