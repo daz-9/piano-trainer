@@ -68,6 +68,12 @@ fun SheetMusicView(
             textAlign = Paint.Align.CENTER
         }
     }
+    val fingeringPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+    }
 
     Canvas(
         modifier = modifier
@@ -287,6 +293,50 @@ fun SheetMusicView(
                         val stemX = if (stemUp) x + noteRx - 1.2f else x - noteRx + 1.2f
                         val stemEndY = if (stemUp) y - stemHeight else y + stemHeight
                         drawLine(color = color, start = Offset(stemX, y), end = Offset(stemX, stemEndY), strokeWidth = 2.3f)
+                    }
+
+                    // Draw engraved fingering numbers (1–5): treble above staff/notes, bass below.
+                    val trebleFingerings = step.notes
+                        .filter { it.clef == StaffClef.TREBLE && it.event.fingering != null }
+                        .sortedByDescending { it.event.pitch }
+                    val bassFingerings = step.notes
+                        .filter { it.clef == StaffClef.BASS && it.event.fingering != null }
+                        .sortedBy { it.event.pitch }
+
+                    fingeringPaint.textSize = (staffSpacing * 1.15f).coerceIn(15f, 22f)
+                    val fingeringColorInt = if (isActive) {
+                        android.graphics.Color.rgb(29, 111, 224)
+                    } else if (stepPos < activeIdx || snapshot.isComplete) {
+                        android.graphics.Color.rgb(154, 162, 174)
+                    } else {
+                        android.graphics.Color.rgb(42, 46, 54)
+                    }
+                    fingeringPaint.color = fingeringColorInt
+
+                    val trebleTopNoteY = trebleFingerings.firstOrNull()
+                        ?.let { yForDiatonic(it.spelled.diatonicIndex, StaffClef.TREBLE) }
+                        ?: trebleTopY
+                    val trebleBaseY = minOf(trebleTopY - staffSpacing * 0.65f, trebleTopNoteY - staffSpacing * 1.1f)
+                    trebleFingerings.forEachIndexed { fIdx, fn ->
+                        drawContext.canvas.nativeCanvas.drawText(
+                            fn.event.fingering.toString(),
+                            x,
+                            trebleBaseY - fIdx * (staffSpacing * 1.1f),
+                            fingeringPaint,
+                        )
+                    }
+
+                    val bassBottomNoteY = bassFingerings.firstOrNull()
+                        ?.let { yForDiatonic(it.spelled.diatonicIndex, StaffClef.BASS) }
+                        ?: (bassTopY + staffHeight)
+                    val bassBaseY = maxOf(bassTopY + staffHeight + staffSpacing * 1.45f, bassBottomNoteY + staffSpacing * 1.85f)
+                    bassFingerings.forEachIndexed { fIdx, fn ->
+                        drawContext.canvas.nativeCanvas.drawText(
+                            fn.event.fingering.toString(),
+                            x,
+                            bassBaseY + fIdx * (staffSpacing * 1.1f),
+                            fingeringPaint,
+                        )
                     }
 
                     // Wrong pressed keys drawn in red right on the current stationary step column.

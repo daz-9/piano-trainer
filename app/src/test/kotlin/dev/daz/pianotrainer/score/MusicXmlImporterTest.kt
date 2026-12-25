@@ -1,0 +1,101 @@
+package dev.daz.pianotrainer.score
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class MusicXmlImporterTest {
+
+    private val sampleXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <score-partwise version="4.0">
+          <work><work-title>Finger Study</work-title></work>
+          <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+          <part id="P1">
+            <measure number="1">
+              <attributes>
+                <divisions>1</divisions>
+                <key><fifths>1</fifths><mode>major</mode></key>
+                <time><beats>4</beats><beat-type>4</beat-type></time>
+                <staves>2</staves>
+              </attributes>
+              <direction><sound tempo="96"/></direction>
+              <note>
+                <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+                <duration>2</duration>
+                <staff>1</staff>
+                <notations><technical><fingering>3</fingering></technical></notations>
+              </note>
+              <note>
+                <chord/>
+                <pitch><step>A</step><octave>4</octave></pitch>
+                <duration>2</duration>
+                <staff>1</staff>
+                <notations><technical><fingering>5</fingering></technical></notations>
+              </note>
+              <backup><duration>2</duration></backup>
+              <note>
+                <pitch><step>D</step><octave>3</octave></pitch>
+                <duration>2</duration>
+                <staff>2</staff>
+                <notations><technical><fingering>5</fingering></technical></notations>
+              </note>
+            </measure>
+          </part>
+        </score-partwise>
+    """.trimIndent()
+
+    @Test
+    fun parsesMusicXmlStavesChordsTempoAndFingerings() {
+        val score = MusicXmlImporter.import(sampleXml.toByteArray(Charsets.UTF_8), isCompressedMxl = false)
+
+        assertEquals("Finger Study", score.title)
+        assertEquals(96.0, score.initialBpm, 0.1)
+        assertEquals(1, score.initialKeySignature.sharpsFlats)
+        assertEquals(4, score.initialTimeSignature.numerator)
+        assertEquals(2, score.parts.size)
+
+        val rh = score.parts[0]
+        val lh = score.parts[1]
+        assertEquals(HandAssignment.RIGHT, rh.defaultHand)
+        assertEquals(HandAssignment.LEFT, lh.defaultHand)
+
+        assertEquals(2, rh.notes.size)
+        assertEquals(66, rh.notes[0].pitch) // F#4
+        assertEquals(3, rh.notes[0].fingering)
+        assertEquals(69, rh.notes[1].pitch) // A4
+        assertEquals(5, rh.notes[1].fingering)
+        assertEquals(0L, rh.notes[0].startTick)
+        assertEquals(0L, rh.notes[1].startTick) // chord shares startTick
+
+        assertEquals(1, lh.notes.size)
+        assertEquals(50, lh.notes[0].pitch) // D3
+        assertEquals(5, lh.notes[0].fingering)
+        assertEquals(0L, lh.notes[0].startTick) // backup restored tick to 0
+    }
+
+    @Test
+    fun extractsRootScoreFromCompressedMxl() {
+        val container = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <container><rootfiles><rootfile full-path="score.musicxml"/></rootfiles></container>
+        """.trimIndent()
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("META-INF/container.xml"))
+            zos.write(container.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+
+            zos.putNextEntry(ZipEntry("score.musicxml"))
+            zos.write(sampleXml.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+
+        val score = MusicXmlImporter.import(baos.toByteArray(), isCompressedMxl = true)
+        assertEquals("Finger Study", score.title)
+        assertEquals(3, score.parts[0].notes[0].fingering)
+    }
+}

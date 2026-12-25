@@ -23,6 +23,7 @@ data class NoteEvent(
     val durationMs: Double,
     val channel: Int,
     val trackIndex: Int,
+    val fingering: Int? = null,
 ) {
     val endTick: Long get() = startTick + durationTicks
     val endMs: Double get() = startMs + durationMs

@@ -22,6 +22,13 @@ object SampleScoreFactory {
             1, 1, 1, 1,
             1, 1, 2,
         )
+        // Standard beginner C-position right-hand fingerings for Ode to Joy
+        val rhFingerings = listOf(
+            3, 3, 4, 5,
+            5, 4, 3, 2,
+            1, 1, 2, 3,
+            3, 2, 2,
+        )
         var tick = 0L
         val rhNotes = rhPitches.indices.map { i ->
             val durTicks = rhDurationsBeats[i].toLong() * tpq
@@ -36,13 +43,15 @@ object SampleScoreFactory {
                 durationMs = endMs - startMs,
                 channel = 0,
                 trackIndex = 0,
+                fingering = rhFingerings[i],
             ).also { tick += durTicks }
         }
 
         // Left hand simple chord/bass accompaniment (measure-by-measure)
         val lhPitches = listOf(48, 55, 48, 55, 48, 55, 48, 55) // C3, G3
+        val lhFingerings = listOf(5, 1, 5, 1, 5, 1, 5, 1)
         var lhTick = 0L
-        val lhNotes = lhPitches.map { pitch ->
+        val lhNotes = lhPitches.mapIndexed { idx, pitch ->
             val durTicks = tpq.toLong() * 2L
             val startMs = TempoMap.tickToMs(lhTick, tempo, tpq)
             val endMs = TempoMap.tickToMs(lhTick + durTicks, tempo, tpq)
@@ -55,6 +64,7 @@ object SampleScoreFactory {
                 durationMs = endMs - startMs,
                 channel = 1,
                 trackIndex = 1,
+                fingering = lhFingerings[idx],
             ).also { lhTick += durTicks }
         }
 

@@ -32,13 +32,14 @@ class ScoreRepository(context: Context) {
             fileName = "built-in",
             isSample = true,
         )
-        val imported = scoresDir.listFiles { f -> f.extension.equals("mid", ignoreCase = true) }
+        val supportedExts = setOf("mid", "midi", "musicxml", "xml", "mxl")
+        val imported = scoresDir.listFiles { f -> f.extension.lowercase() in supportedExts }
             .orEmpty()
             .sortedByDescending { it.lastModified() }
             .mapNotNull { file ->
                 runCatching {
                     val fallback = file.nameWithoutExtension.substringAfter('_', file.nameWithoutExtension)
-                    val score = MidiFileImporter.import(file.readBytes(), fallbackTitle = fallback)
+                    val score = parseFile(file, fallback)
                     score.toEntry(
                         id = file.name,
                         fileName = file.name,
@@ -51,18 +52,20 @@ class ScoreRepository(context: Context) {
 
     fun importFromUri(uri: Uri): Result<StoredScoreEntry> = runCatching {
         val displayName = resolveDisplayName(uri) ?: "imported.mid"
+        val ext = displayName.substringAfterLast('.', "mid").lowercase().let {
+            if (it in setOf("mid", "midi", "musicxml", "xml", "mxl")) it else "mid"
+        }
         val cleanBase = displayName
-            .removeSuffix(".mid")
-            .removeSuffix(".midi")
+            .substringBeforeLast('.')
             .replace(Regex("[^A-Za-z0-9._ -]"), "_")
             .take(48)
             .ifBlank { "score" }
 
         val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("Could not read selected file")
-        val score = MidiFileImporter.import(bytes, fallbackTitle = cleanBase)
+        val score = parseBytes(bytes, ext, cleanBase)
 
-        val uniqueFile = File(scoresDir, "${UUID.randomUUID().toString().take(8)}_$cleanBase.mid")
+        val uniqueFile = File(scoresDir, "${UUID.randomUUID().toString().take(8)}_$cleanBase.$ext")
         uniqueFile.writeBytes(bytes)
         score.toEntry(id = uniqueFile.name, fileName = uniqueFile.name, isSample = false)
     }
@@ -71,7 +74,16 @@ class ScoreRepository(context: Context) {
         if (id == SAMPLE_ID) return SampleScoreFactory.buildOdeToJoy()
         val file = File(scoresDir, id)
         val fallback = file.nameWithoutExtension.substringAfter('_', file.nameWithoutExtension)
-        return MidiFileImporter.import(file.readBytes(), fallbackTitle = fallback)
+        return parseFile(file, fallback)
+    }
+
+    private fun parseFile(file: File, fallbackTitle: String): Score =
+        parseBytes(file.readBytes(), file.extension.lowercase(), fallbackTitle)
+
+    private fun parseBytes(bytes: ByteArray, ext: String, fallbackTitle: String): Score = when (ext) {
+        "mxl" -> MusicXmlImporter.import(bytes, isCompressedMxl = true, fallbackTitle = fallbackTitle)
+        "musicxml", "xml" -> MusicXmlImporter.import(bytes, isCompressedMxl = false, fallbackTitle = fallbackTitle)
+        else -> MidiFileImporter.import(bytes, fallbackTitle = fallbackTitle)
     }
 
     fun deleteScore(id: String) {

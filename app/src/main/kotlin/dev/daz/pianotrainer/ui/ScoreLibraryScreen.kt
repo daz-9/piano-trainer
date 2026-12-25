@@ -100,7 +100,7 @@ fun ScoreLibraryScreen(
                         color = Color(0xFFF3F5F8),
                     )
                     Text(
-                        text = "Import .mid files from MuseScore or practice the built-in sample.",
+                        text = "Import .mid or MusicXML (.musicxml / .mxl) from MuseScore, or practice the built-in sample.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFF8E98A8),
                     )
@@ -116,7 +116,18 @@ fun ScoreLibraryScreen(
                     )
 
                     Button(
-                        onClick = { importLauncher.launch(arrayOf("audio/midi", "audio/x-midi", "*/*")) },
+                        onClick = {
+                            importLauncher.launch(
+                                arrayOf(
+                                    "audio/midi",
+                                    "audio/x-midi",
+                                    "application/vnd.recordare.musicxml+xml",
+                                    "application/vnd.recordare.musicxml",
+                                    "text/xml",
+                                    "*/*",
+                                ),
+                            )
+                        },
                         shape = RoundedCornerShape(22.dp),
                         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -125,7 +136,7 @@ fun ScoreLibraryScreen(
                         ),
                     ) {
                         Text(
-                            text = "Import .mid",
+                            text = "Import Score",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
