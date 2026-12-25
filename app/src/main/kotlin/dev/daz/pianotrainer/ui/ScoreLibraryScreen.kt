@@ -2,6 +2,7 @@ package dev.daz.pianotrainer.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,18 +18,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,22 +43,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.midi.MidiConnectionManager
+import dev.daz.pianotrainer.score.FolderState
+import dev.daz.pianotrainer.score.FolderTree
+import dev.daz.pianotrainer.score.ScoreFolder
 import dev.daz.pianotrainer.score.StoredScoreEntry
 
+private sealed interface MoveTarget {
+    data class ScoreItem(val entry: StoredScoreEntry) : MoveTarget
+    data class FolderItem(val folder: ScoreFolder) : MoveTarget
+}
+
 /**
- * Material 3 Expressive (M3E) landscape score selection menu.
- * Calm, high-contrast dark palette tuned for tablet music-stand reading.
+ * Material 3 Expressive (M3E) landscape score library menu with nested folders.
+ * Supports creating folders, nesting folders inside folders, and moving scores into/out of folders.
  */
 @Composable
 fun ScoreLibraryScreen(
     midiManager: MidiConnectionManager,
     scores: List<StoredScoreEntry>,
+    folderState: FolderState,
+    currentFolderId: String?,
     importStatus: String?,
+    onNavigateFolder: (String?) -> Unit,
+    onCreateFolder: (name: String, parentId: String?) -> Unit,
+    onRenameFolder: (folderId: String, newName: String) -> Unit,
+    onDeleteFolder: (folderId: String) -> Unit,
+    onMoveScore: (scoreId: String, targetFolderId: String?) -> Unit,
+    onMoveFolder: (folderId: String, targetParentId: String?) -> Unit,
     onImportUri: (android.net.Uri) -> Unit,
     onOpenScore: (StoredScoreEntry) -> Unit,
     onDeleteScore: (StoredScoreEntry) -> Unit,
@@ -62,17 +86,32 @@ fun ScoreLibraryScreen(
     val connectedDevice by midiManager.connectedDevice.collectAsState()
     var filterImportedOnly by remember { mutableStateOf(false) }
 
-    // Include */* fallback because Android browsers often tag downloaded .mid files inconsistently.
+    var showCreateFolder by remember { mutableStateOf(false) }
+    var renamingFolder by remember { mutableStateOf<ScoreFolder?>(null) }
+    var deletingFolder by remember { mutableStateOf<ScoreFolder?>(null) }
+    var movingTarget by remember { mutableStateOf<MoveTarget?>(null) }
+
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) onImportUri(uri)
     }
 
-    val visibleScores = if (filterImportedOnly) {
-        scores.filter { !it.isSample }
-    } else {
-        scores
+    val existingScoreIds = remember(scores) { scores.map { it.id }.toSet() }
+    val breadcrumbs = remember(folderState, currentFolderId) {
+        FolderTree.breadcrumbs(folderState, currentFolderId)
+    }
+    val currentFolder = breadcrumbs.lastOrNull()
+    val childFolders = remember(folderState, currentFolderId) {
+        FolderTree.childFolders(folderState, currentFolderId)
+    }
+
+    val scoresHere = remember(scores, folderState, currentFolderId, filterImportedOnly) {
+        scores.filter { entry ->
+            val inCurrentFolder = FolderTree.folderOfScore(folderState, entry.id) == currentFolderId
+            val passesFilter = !filterImportedOnly || !entry.isSample
+            inCurrentFolder && passesFilter
+        }
     }
 
     Surface(
@@ -84,7 +123,7 @@ fun ScoreLibraryScreen(
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .padding(horizontal = 28.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Expressive header bar
             Row(
@@ -94,26 +133,36 @@ fun ScoreLibraryScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Score Library",
+                        text = currentFolder?.name ?: "Score Library",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFF3F5F8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Import .mid or MusicXML (.musicxml / .mxl) from MuseScore, or practice the built-in sample.",
+                        text = "Import .mid or MusicXML (.musicxml / .mxl) into ${currentFolder?.name ?: "Library"}.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFF8E98A8),
                     )
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MidiStatusPill(
                         connectedName = connectedDevice?.let { "${it.name} · ${it.transport.name}" },
                         onClick = onOpenMidiSheet,
                     )
+
+                    OutlinedButton(
+                        onClick = { showCreateFolder = true },
+                        shape = RoundedCornerShape(22.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        Text("New Folder")
+                    }
 
                     Button(
                         onClick = {
@@ -144,24 +193,55 @@ fun ScoreLibraryScreen(
                 }
             }
 
-            // Filter chips + optional import feedback
+            // Breadcrumbs + filter chips + import status
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilterChip(
-                    selected = !filterImportedOnly,
-                    onClick = { filterImportedOnly = false },
-                    shape = RoundedCornerShape(16.dp),
-                    label = { Text("All (${scores.size})") },
-                )
-                FilterChip(
-                    selected = filterImportedOnly,
-                    onClick = { filterImportedOnly = true },
-                    shape = RoundedCornerShape(16.dp),
-                    label = { Text("Imported (${scores.count { !it.isSample }})") },
-                )
+                if (breadcrumbs.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { onNavigateFolder(currentFolder?.parentId) },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("↑ Up")
+                    }
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
+                        item(key = "__crumb_root__") {
+                            BreadcrumbChip(
+                                label = "Library",
+                                isCurrent = false,
+                                onClick = { onNavigateFolder(null) },
+                            )
+                        }
+                        itemsIndexed(breadcrumbs, key = { _, f -> f.id }) { idx, folder ->
+                            Text("›", color = Color(0xFF6B7484))
+                            BreadcrumbChip(
+                                label = folder.name,
+                                isCurrent = idx == breadcrumbs.lastIndex,
+                                onClick = { onNavigateFolder(folder.id) },
+                            )
+                        }
+                    }
+                } else {
+                    FilterChip(
+                        selected = !filterImportedOnly,
+                        onClick = { filterImportedOnly = false },
+                        shape = RoundedCornerShape(16.dp),
+                        label = { Text("All (${scoresHere.size})") },
+                    )
+                    FilterChip(
+                        selected = filterImportedOnly,
+                        onClick = { filterImportedOnly = true },
+                        shape = RoundedCornerShape(16.dp),
+                        label = { Text("Imported (${scoresHere.count { !it.isSample }})") },
+                    )
+                }
 
                 if (importStatus != null) {
                     Spacer(modifier = Modifier.weight(1f))
@@ -169,12 +249,14 @@ fun ScoreLibraryScreen(
                         text = importStatus,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF9BE7B7),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            // Responsive landscape grid of M3E score cards
-            if (visibleScores.isEmpty()) {
+            // Responsive landscape grid of folders + scores
+            if (childFolders.isEmpty() && scoresHere.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -184,7 +266,11 @@ fun ScoreLibraryScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "No imported scores yet — tap \"Import .mid\" above to add one.",
+                        text = if (currentFolder != null) {
+                            "This folder is empty — import a score, create a subfolder, or move items here."
+                        } else {
+                            "No scores here yet — tap \"Import Score\" or \"New Folder\"."
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color(0xFF8E98A8),
                     )
@@ -196,10 +282,24 @@ fun ScoreLibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    items(visibleScores, key = { it.id }) { entry ->
+                    items(childFolders, key = { "folder:${it.id}" }) { folder ->
+                        FolderCard(
+                            folder = folder,
+                            subfolderCount = FolderTree.directSubfolderCount(folderState, folder.id),
+                            scoreCount = FolderTree.directScoreCount(folderState, folder.id, existingScoreIds),
+                            onOpen = { onNavigateFolder(folder.id) },
+                            onRename = { renamingFolder = folder },
+                            onMove = { movingTarget = MoveTarget.FolderItem(folder) },
+                            onDelete = { deletingFolder = folder },
+                        )
+                    }
+                    items(scoresHere, key = { "score:${it.id}" }) { entry ->
                         ScoreCard(
                             entry = entry,
+                            canMoveToParent = currentFolderId != null,
                             onOpen = { onOpenScore(entry) },
+                            onMoveToFolder = { movingTarget = MoveTarget.ScoreItem(entry) },
+                            onMoveToParent = { onMoveScore(entry.id, currentFolder?.parentId) },
                             onDelete = { onDeleteScore(entry) },
                         )
                     }
@@ -207,14 +307,199 @@ fun ScoreLibraryScreen(
             }
         }
     }
+
+    if (showCreateFolder) {
+        CreateFolderDialog(
+            parentName = currentFolder?.name,
+            onCreate = { name ->
+                onCreateFolder(name, currentFolderId)
+                showCreateFolder = false
+            },
+            onDismiss = { showCreateFolder = false },
+        )
+    }
+
+    renamingFolder?.let { folder ->
+        RenameFolderDialog(
+            currentName = folder.name,
+            onRename = { newName ->
+                onRenameFolder(folder.id, newName)
+                renamingFolder = null
+            },
+            onDismiss = { renamingFolder = null },
+        )
+    }
+
+    deletingFolder?.let { folder ->
+        val hasChildren = FolderTree.directSubfolderCount(folderState, folder.id) > 0 ||
+            FolderTree.directScoreCount(folderState, folder.id, existingScoreIds) > 0
+        DeleteFolderDialog(
+            folderName = folder.name,
+            hasChildren = hasChildren,
+            onConfirm = {
+                onDeleteFolder(folder.id)
+                deletingFolder = null
+            },
+            onDismiss = { deletingFolder = null },
+        )
+    }
+
+    movingTarget?.let { target ->
+        when (target) {
+            is MoveTarget.ScoreItem -> MoveToFolderDialog(
+                itemLabel = target.entry.title,
+                folderState = folderState,
+                currentFolderId = FolderTree.folderOfScore(folderState, target.entry.id),
+                onSelectDestination = { destId ->
+                    onMoveScore(target.entry.id, destId)
+                    movingTarget = null
+                },
+                onDismiss = { movingTarget = null },
+            )
+            is MoveTarget.FolderItem -> MoveToFolderDialog(
+                itemLabel = target.folder.name,
+                folderState = folderState,
+                currentFolderId = target.folder.parentId,
+                excludeSubtreeOf = target.folder.id,
+                onSelectDestination = { destId ->
+                    onMoveFolder(target.folder.id, destId)
+                    movingTarget = null
+                },
+                onDismiss = { movingTarget = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BreadcrumbChip(
+    label: String,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isCurrent) Color(0xFF223047) else Color(0xFF1A1F28))
+            .clickable(enabled = !isCurrent, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isCurrent) Color(0xFF9BC6FF) else Color(0xFFB4BDCB),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FolderCard(
+    folder: ScoreFolder,
+    subfolderCount: Int,
+    scoreCount: Int,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val countParts = buildList {
+        if (scoreCount > 0) add(if (scoreCount == 1) "1 score" else "$scoreCount scores")
+        if (subfolderCount > 0) add(if (subfolderCount == 1) "1 folder" else "$subfolderCount folders")
+    }
+    val subtitle = if (countParts.isEmpty()) "Empty" else countParts.joinToString(" · ")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color(0xFF1B212D))
+            .border(1.dp, Color(0xFF323C4F), RoundedCornerShape(28.dp))
+            .clickable(onClick = onOpen)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                FolderGlyph(modifier = Modifier.size(30.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = folder.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFF3F5F8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF9AA3B2),
+                    )
+                }
+            }
+
+            Box {
+                OverflowButton(onClick = { menuExpanded = true })
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = {
+                            menuExpanded = false
+                            onRename()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move to folder…") },
+                        onClick = {
+                            menuExpanded = false
+                            onMove()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete folder", color = Color(0xFFE08C8C)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Open folder →",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color(0xFFE3BA68),
+        )
+    }
 }
 
 @Composable
 private fun ScoreCard(
     entry: StoredScoreEntry,
+    canMoveToParent: Boolean,
     onOpen: () -> Unit,
+    onMoveToFolder: () -> Unit,
+    onMoveToParent: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -239,18 +524,38 @@ private fun ScoreCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (entry.isSample) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF223047))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+
+            Box {
+                OverflowButton(onClick = { menuExpanded = true })
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
                 ) {
-                    Text(
-                        text = "Sample",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8CC0FF),
+                    DropdownMenuItem(
+                        text = { Text("Move to folder…") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveToFolder()
+                        },
                     )
+                    if (canMoveToParent) {
+                        DropdownMenuItem(
+                            text = { Text("Move out to parent") },
+                            onClick = {
+                                menuExpanded = false
+                                onMoveToParent()
+                            },
+                        )
+                    }
+                    if (!entry.isSample) {
+                        DropdownMenuItem(
+                            text = { Text("Remove", color = Color(0xFFE08C8C)) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -284,12 +589,60 @@ private fun ScoreCard(
                 Text("Practice")
             }
 
-            if (!entry.isSample) {
-                TextButton(onClick = onDelete) {
-                    Text("Remove", color = Color(0xFFB38A8A))
+            if (entry.isSample) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF223047))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "Sample",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8CC0FF),
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OverflowButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "⋮",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color(0xFF9AA3B2),
+        )
+    }
+}
+
+@Composable
+private fun FolderGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        // Top tab
+        drawRoundRect(
+            color = Color(0xFFD9AE55),
+            topLeft = Offset(0f, h * 0.16f),
+            size = Size(w * 0.44f, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+        )
+        // Folder body
+        drawRoundRect(
+            color = Color(0xFFE8C06A),
+            topLeft = Offset(0f, h * 0.28f),
+            size = Size(w, h * 0.58f),
+            cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+        )
     }
 }
 

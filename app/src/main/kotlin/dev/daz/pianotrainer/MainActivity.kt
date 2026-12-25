@@ -14,6 +14,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import dev.daz.pianotrainer.midi.MidiConnectionManager
+import dev.daz.pianotrainer.score.FolderRepository
+import dev.daz.pianotrainer.score.FolderState
+import dev.daz.pianotrainer.score.FolderTree
 import dev.daz.pianotrainer.score.Score
 import dev.daz.pianotrainer.score.ScorePrefsRepository
 import dev.daz.pianotrainer.score.ScoreRepository
@@ -29,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var midiManager: MidiConnectionManager
     private lateinit var scoreRepository: ScoreRepository
     private lateinit var prefsRepository: ScorePrefsRepository
+    private lateinit var folderRepository: FolderRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,13 +43,21 @@ class MainActivity : ComponentActivity() {
         midiManager.startMonitoringUsb()
         scoreRepository = ScoreRepository(this)
         prefsRepository = ScorePrefsRepository(this)
+        folderRepository = FolderRepository(this)
 
         setContent {
             val scope = rememberCoroutineScope()
             var scores by remember { mutableStateOf(scoreRepository.listScores()) }
+            var folderState by remember { mutableStateOf(folderRepository.load()) }
+            var currentFolderId by remember { mutableStateOf<String?>(null) }
             var activeScore by remember { mutableStateOf<Pair<String, Score>?>(null) }
             var importStatus by remember { mutableStateOf<String?>(null) }
             var showMidiSheet by remember { mutableStateOf(false) }
+
+            fun updateFolders(newState: FolderState) {
+                folderState = newState
+                scope.launch(Dispatchers.IO) { folderRepository.save(newState) }
+            }
 
             val colors = darkColorScheme(
                 primary = Color(0xFF5BA4FC),
@@ -61,7 +73,42 @@ class MainActivity : ComponentActivity() {
                     ScoreLibraryScreen(
                         midiManager = midiManager,
                         scores = scores,
+                        folderState = folderState,
+                        currentFolderId = currentFolderId,
                         importStatus = importStatus,
+                        onNavigateFolder = { targetId -> currentFolderId = targetId },
+                        onCreateFolder = { name, parentId ->
+                            val next = FolderTree.createFolder(
+                                state = folderState,
+                                id = folderRepository.newFolderId(),
+                                rawName = name,
+                                parentId = parentId,
+                                createdAtMs = System.currentTimeMillis(),
+                            )
+                            updateFolders(next)
+                            importStatus = "Created folder \"$name\""
+                        },
+                        onRenameFolder = { folderId, newName ->
+                            updateFolders(FolderTree.renameFolder(folderState, folderId, newName))
+                            importStatus = "Renamed to \"$newName\""
+                        },
+                        onDeleteFolder = { folderId ->
+                            val parentOfDeleted = folderState.folders.firstOrNull { it.id == folderId }?.parentId
+                            if (currentFolderId == folderId) currentFolderId = parentOfDeleted
+                            updateFolders(FolderTree.deleteFolderPromotingChildren(folderState, folderId))
+                            importStatus = "Deleted folder (contents moved up)"
+                        },
+                        onMoveScore = { scoreId, targetFolderId ->
+                            updateFolders(FolderTree.moveScore(folderState, scoreId, targetFolderId))
+                            val destName = folderState.folders.firstOrNull { it.id == targetFolderId }?.name ?: "Library"
+                            importStatus = "Moved to \"$destName\""
+                        },
+                        onMoveFolder = { folderId, targetParentId ->
+                            val next = FolderTree.moveFolder(folderState, folderId, targetParentId)
+                            updateFolders(next)
+                            val destName = next.folders.firstOrNull { it.id == targetParentId }?.name ?: "Library"
+                            importStatus = "Moved folder to \"$destName\""
+                        },
                         onImportUri = { uri ->
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
@@ -69,6 +116,10 @@ class MainActivity : ComponentActivity() {
                                 }
                                 result.onSuccess { entry ->
                                     scores = withContext(Dispatchers.IO) { scoreRepository.listScores() }
+                                    // Import directly into the currently open folder.
+                                    if (currentFolderId != null) {
+                                        updateFolders(FolderTree.moveScore(folderState, entry.id, currentFolderId))
+                                    }
                                     importStatus = "Imported \"${entry.title}\""
                                 }.onFailure { err ->
                                     importStatus = "Import failed: ${err.message ?: "invalid score file"}"
@@ -90,7 +141,10 @@ class MainActivity : ComponentActivity() {
                         onDeleteScore = { entry ->
                             scope.launch {
                                 withContext(Dispatchers.IO) { scoreRepository.deleteScore(entry.id) }
-                                scores = withContext(Dispatchers.IO) { scoreRepository.listScores() }
+                                val updatedScores = withContext(Dispatchers.IO) { scoreRepository.listScores() }
+                                scores = updatedScores
+                                val existingIds = updatedScores.map { it.id }.toSet()
+                                updateFolders(FolderTree.pruneMissingScores(folderState, existingIds))
                                 importStatus = "Removed \"${entry.title}\""
                             }
                         },
