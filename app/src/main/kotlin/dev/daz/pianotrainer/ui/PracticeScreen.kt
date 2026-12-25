@@ -43,6 +43,7 @@ import dev.daz.pianotrainer.midi.MidiConstants
 import dev.daz.pianotrainer.midi.MidiEvent
 import dev.daz.pianotrainer.score.HandAssignment
 import dev.daz.pianotrainer.score.NotationMapper
+import dev.daz.pianotrainer.score.PracticeCoach
 import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
 import dev.daz.pianotrainer.score.PracticeInsightsTracker
@@ -527,8 +528,22 @@ fun PracticeScreen(
 
     if (showInsightsSheet) {
         val summary = remember(insightsVersion) { insightsTracker.summary() }
+        val coachReport = remember(summary, score) {
+            PracticeCoach.analyze(summary, score.initialKeySignature)
+        }
         TroubleSpotsSheet(
             summary = summary,
+            coachReport = coachReport,
+            onApplyPrescription = { rx ->
+                handFilter = rx.suggestedHand
+                engine.setHandFilter(rx.suggestedHand)
+                engine.setMeasureLoop(rx.loopRange.first, rx.loopRange.last)
+                tempoPercent = rx.suggestedTempoPercent
+                tempoMode = true
+                isTempoPlaying = false
+                snapshot = engine.snapshot()
+                showInsightsSheet = false
+            },
             onLoopRange = { range ->
                 engine.setMeasureLoop(range.first, range.last)
                 snapshot = engine.snapshot()

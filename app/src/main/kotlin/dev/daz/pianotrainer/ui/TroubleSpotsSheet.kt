@@ -28,16 +28,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.score.CoachReport
+import dev.daz.pianotrainer.score.PracticePrescription
 import dev.daz.pianotrainer.score.TroubleSpotsSummary
 
 /**
  * Calm, honest, non-gamified view of practice deficiencies found during the current session.
- * Provides 1-tap Loop buttons to jump directly into trouble bars/transitions.
+ * Includes the offline Practice Coach diagnosis + 1-tap Apply Drill prescription.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TroubleSpotsSheet(
     summary: TroubleSpotsSummary,
+    coachReport: CoachReport,
+    onApplyPrescription: (PracticePrescription) -> Unit,
     onLoopRange: (IntRange) -> Unit,
     onClearStats: () -> Unit,
     onDismiss: () -> Unit,
@@ -102,9 +106,78 @@ fun TroubleSpotsSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp),
+                        .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val rx = coachReport.prescription
+                    if (rx != null || coachReport.diagnoses.isNotEmpty()) {
+                        item(key = "coach_card") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF1A2535))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "Practice Coach",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF9BC6FF),
+                                )
+                                for (dx in coachReport.diagnoses) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = dx.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFFF0F2F5),
+                                        )
+                                        Text(
+                                            text = dx.detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFB4C0D2),
+                                        )
+                                    }
+                                }
+                                if (rx != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFF22324A))
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Suggested drill: ${rx.barLabel} · ${rx.handLabel} · ${rx.suggestedTempoPercent}%",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = Color(0xFFEAF2FF),
+                                            )
+                                            Text(
+                                                text = rx.reason,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF9FB2CE),
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { onApplyPrescription(rx) },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF5BA4FC),
+                                                contentColor = Color(0xFF07111C),
+                                            ),
+                                        ) {
+                                            Text("Apply Drill")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (summary.transitions.isNotEmpty()) {
                         item(key = "hdr_transitions") {
                             SectionLabel("Bars & Transitions")

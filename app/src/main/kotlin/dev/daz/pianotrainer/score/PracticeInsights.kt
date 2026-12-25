@@ -42,6 +42,8 @@ data class ChordInsight(
 data class TroubleSpotsSummary(
     val totalStepsCompleted: Int,
     val totalMisses: Int,
+    val trebleMisses: Int,
+    val bassMisses: Int,
     val noteSubstitutions: List<NoteSubstitution>,
     val transitions: List<TransitionInsight>,
     val chordIssues: List<ChordInsight>,
@@ -77,6 +79,8 @@ class PracticeInsightsTracker(
 
     private var totalStepsCompleted = 0
     private var totalMisses = 0
+    private var trebleMisses = 0
+    private var bassMisses = 0
     private val substitutions = HashMap<Pair<Int, Int>, Int>() // (expected, pressed) -> count
     private val transitions = HashMap<Pair<Int, Int>, TransitionStats>() // (fromBar, toBar) -> stats
     private val chords = HashMap<Pair<Int, Set<Int>>, ChordStats>()
@@ -84,6 +88,8 @@ class PracticeInsightsTracker(
     fun clear() {
         totalStepsCompleted = 0
         totalMisses = 0
+        trebleMisses = 0
+        bassMisses = 0
         substitutions.clear()
         transitions.clear()
         chords.clear()
@@ -103,6 +109,7 @@ class PracticeInsightsTracker(
         if (closestExpected != null) {
             val key = closestExpected to wrongPitch
             substitutions[key] = (substitutions[key] ?: 0) + 1
+            if (closestExpected < 60) bassMisses++ else trebleMisses++
         }
 
         val tKey = (fromMeasure ?: toMeasure) to toMeasure
@@ -180,6 +187,8 @@ class PracticeInsightsTracker(
         return TroubleSpotsSummary(
             totalStepsCompleted = totalStepsCompleted,
             totalMisses = totalMisses,
+            trebleMisses = trebleMisses,
+            bassMisses = bassMisses,
             noteSubstitutions = topSubs,
             transitions = topTransitions,
             chordIssues = topChords,
