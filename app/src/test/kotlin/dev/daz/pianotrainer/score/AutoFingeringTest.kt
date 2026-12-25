@@ -34,7 +34,7 @@ class AutoFingeringTest {
 
     @Test
     fun overlayForPreservesPracticeJumpAndLoopBehavior() {
-        val score = SampleScore.odeToJoy()
+        val score = SampleScoreFactory.buildOdeToJoy()
         val overlay = AutoFingering.overlayFor(score)
         val prepared = NotationMapper.prepare(score)
         val engine = PracticeEngine(prepared)
