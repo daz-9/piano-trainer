@@ -1,37 +1,17 @@
 package dev.daz.pianotrainer.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,32 +19,28 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.audio.PianoVoice
 import dev.daz.pianotrainer.audio.SimplePianoSynth
 import dev.daz.pianotrainer.midi.FinishedRecording
 import dev.daz.pianotrainer.midi.MidiConnectionManager
-import dev.daz.pianotrainer.midi.MidiConstants
 import dev.daz.pianotrainer.midi.MidiEvent
 import dev.daz.pianotrainer.midi.MidiRecorder
 import dev.daz.pianotrainer.midi.MidiRecordingRepository
 import dev.daz.pianotrainer.midi.StoredRecording
 import dev.daz.pianotrainer.score.AutoFingering
-import dev.daz.pianotrainer.score.HandAssignment
 import dev.daz.pianotrainer.score.NotationMapper
+import dev.daz.pianotrainer.score.NoteEvent
 import dev.daz.pianotrainer.score.PracticeCoach
 import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
 import dev.daz.pianotrainer.score.PracticeHistoryRepository
-import dev.daz.pianotrainer.score.PracticeInsightsTracker
 import dev.daz.pianotrainer.score.RhythmSummary
 import dev.daz.pianotrainer.score.RhythmTracker
 import dev.daz.pianotrainer.score.SavedScorePrefs
@@ -75,9 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PracticeScreen(
     scoreId: String,
@@ -94,49 +68,51 @@ fun PracticeScreen(
     val activeNotes by midiManager.activeNotes.collectAsState()
     val sustainPedal by midiManager.sustainPedal.collectAsState()
 
-    var trackAssignments by remember(scoreId) { mutableStateOf(initialPrefs.trackAssignments) }
-    var splitPoint by remember(scoreId) { mutableStateOf(initialPrefs.splitPoint) }
-    var tempoPercent by remember(scoreId) { mutableStateOf(initialPrefs.tempoPercent) }
-    var showTracksSheet by remember(scoreId) { mutableStateOf(false) }
-    var showInsightsSheet by remember(scoreId) { mutableStateOf(false) }
-    var showToolsSheet by remember(scoreId) { mutableStateOf(false) }
-    var tempoMode by remember(scoreId) { mutableStateOf(false) }
-    var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
-    var synthAudioEnabled by remember(scoreId) { mutableStateOf(false) }
-    var sendToPiano by remember(scoreId) { mutableStateOf(false) }
-    var metronomeClickEnabled by remember(scoreId) { mutableStateOf(false) }
-    var showRenameDialog by remember(scoreId) { mutableStateOf(false) }
-    val rhythmTracker = remember(scoreId) { RhythmTracker() }
-    var rhythmSummary by remember(scoreId) { mutableStateOf(RhythmSummary()) }
-    var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
-
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val recordingRepository = remember(context) { MidiRecordingRepository(context) }
     val historyRepository = remember(context) { PracticeHistoryRepository(context) }
     val globalPrefs = remember(context) { ScorePrefsRepository(context) }
+
+    var trackAssignments by remember(scoreId) { mutableStateOf(initialPrefs.trackAssignments) }
+    var splitPoint by remember(scoreId) { mutableStateOf(initialPrefs.splitPoint) }
+    var tempoPercent by remember(scoreId) { mutableStateOf(initialPrefs.tempoPercent) }
+
+    var showTracksSheet by remember(scoreId) { mutableStateOf(false) }
+    var showInsightsSheet by remember(scoreId) { mutableStateOf(false) }
+    var showToolsSheet by remember(scoreId) { mutableStateOf(false) }
+    var showRenameDialog by remember(scoreId) { mutableStateOf(false) }
+    var showRecordingsSheet by remember { mutableStateOf(false) }
+
+    var tempoMode by remember(scoreId) { mutableStateOf(false) }
+    var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
+    var synthAudioEnabled by remember(scoreId) { mutableStateOf(false) }
+    var sendToPiano by remember(scoreId) { mutableStateOf(false) }
+    var metronomeClickEnabled by remember(scoreId) { mutableStateOf(false) }
+    var beatPulseOn by remember { mutableStateOf(false) }
+
+    val rhythmTracker = remember(scoreId) { RhythmTracker() }
+    var rhythmSummary by remember(scoreId) { mutableStateOf(RhythmSummary()) }
+    var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
+
     var pianoVoice by remember {
         mutableStateOf(
             runCatching { PianoVoice.valueOf(globalPrefs.loadPianoVoice()) }.getOrDefault(PianoVoice.GRAND),
         )
     }
     val synth = remember { SimplePianoSynth(initialVoice = pianoVoice) }
-    LaunchedEffect(pianoVoice) {
-        synth.voice = pianoVoice
-    }
-    DisposableEffect(Unit) {
-        onDispose { synth.release() }
-    }
+    LaunchedEffect(pianoVoice) { synth.voice = pianoVoice }
+    DisposableEffect(Unit) { onDispose { synth.release() } }
+
     var simpleMode by remember { mutableStateOf(globalPrefs.loadSimpleMode()) }
     var autoFingering by remember(scoreId) { mutableStateOf(false) }
     var fingeringOverrides by remember(scoreId) { mutableStateOf(globalPrefs.loadFingeringOverrides(scoreId)) }
-    var editingFingeringNote by remember(scoreId) { mutableStateOf<dev.daz.pianotrainer.score.NoteEvent?>(null) }
-    var beatPulseOn by remember { mutableStateOf(false) }
+    var editingFingeringNote by remember(scoreId) { mutableStateOf<NoteEvent?>(null) }
+
     val recorder = remember { MidiRecorder() }
     var isRecording by remember { mutableStateOf(false) }
     var recordingElapsedSec by remember { mutableStateOf(0) }
     var pendingSave by remember { mutableStateOf<Pair<FinishedRecording, String>?>(null) }
-    var showRecordingsSheet by remember { mutableStateOf(false) }
     var recordings by remember { mutableStateOf<List<StoredRecording>>(emptyList()) }
     var recordingStatus by remember { mutableStateOf<String?>(null) }
 
@@ -165,7 +141,7 @@ fun PracticeScreen(
         }
     }
 
-    // Update live recording timer once per second while recording.
+    // Update live recording timer while recording.
     LaunchedEffect(isRecording) {
         if (!isRecording) {
             recordingElapsedSec = 0
@@ -203,7 +179,6 @@ fun PracticeScreen(
 
     fun handleMeasureTap(tappedMeasure: Int) {
         if (!isSelectingLoop) {
-            // Outside Repeat mode, tapping any bar jumps directly there.
             jumpToMeasure(tappedMeasure)
             return
         }
@@ -363,262 +338,96 @@ fun PracticeScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Clean, minimal top bar: Back, title/position, essential actions + MIDI status pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    TextButton(onClick = onBackToLibrary) {
-                        Text("← Scores", color = MaterialTheme.colorScheme.primary)
+            PracticeTopBar(
+                scoreTitle = score.title,
+                handFilter = handFilter,
+                snapshot = snapshot,
+                isSelectingLoop = isSelectingLoop,
+                pendingLoopRange = pendingLoopRange,
+                activeLoopRange = activeLoopRange,
+                isTempoPlaying = isTempoPlaying,
+                isRecording = isRecording,
+                recordingElapsedSec = recordingElapsedSec,
+                connectedDeviceLabel = connectedDevice?.let { "${it.name} · ${it.transport.name}" },
+                onBackToLibrary = onBackToLibrary,
+                onOpenRename = { showRenameDialog = true },
+                onConfirmLoop = {
+                    val r = pendingLoopRange
+                    if (r != null) {
+                        engine.setMeasureLoop(r.first, r.last)
+                        snapshot = engine.snapshot()
                     }
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showRenameDialog = true }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "${score.title} ✎",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                        )
-                        val handSuffix = when (handFilter) {
-                            PracticeHandFilter.BOTH -> ""
-                            PracticeHandFilter.RIGHT -> " · Right"
-                            PracticeHandFilter.LEFT -> " · Left"
-                        }
-                        val progressText = if (snapshot.isComplete) {
-                            "Finished"
-                        } else {
-                            "Bar ${snapshot.currentMeasure} · ${snapshot.stepIndex + 1}/${snapshot.totalSteps}$handSuffix"
-                        }
-                        Text(
-                            text = progressText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (snapshot.isComplete) Color(0xFF7CD49B) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (isSelectingLoop) {
-                        val rangeLabel = pendingLoopRange?.let { r ->
-                            if (r.first == r.last) "Bar ${r.first}" else "Bars ${r.first}–${r.last}"
-                        } ?: "Tap bars"
-                        Text(
-                            text = rangeLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFFF0C35E),
-                        )
-                        Button(
-                            onClick = {
-                                val r = pendingLoopRange
-                                if (r != null) {
-                                    engine.setMeasureLoop(r.first, r.last)
-                                    snapshot = engine.snapshot()
-                                }
-                                isSelectingLoop = false
-                            },
-                            enabled = pendingLoopRange != null,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF5BD187),
-                                contentColor = Color(0xFF0A1A12),
-                            ),
-                        ) {
-                            Text("Confirm")
-                        }
-                        OutlinedButton(onClick = {
-                            isSelectingLoop = false
-                            pendingLoopRange = null
-                        }) {
-                            Text("Cancel")
-                        }
+                    isSelectingLoop = false
+                },
+                onCancelLoop = {
+                    isSelectingLoop = false
+                    pendingLoopRange = null
+                },
+                onPreviousMeasure = {
+                    engine.previousMeasure()
+                    snapshot = engine.snapshot()
+                },
+                onStartLoopSelection = {
+                    pendingLoopRange = activeLoopRange ?: (snapshot.currentMeasure..snapshot.currentMeasure)
+                    isSelectingLoop = true
+                },
+                onClearLoop = {
+                    val currentBar = snapshot.currentMeasure
+                    engine.setMeasureLoop(null, null)
+                    pendingLoopRange = null
+                    jumpToMeasure(currentBar)
+                },
+                onNextMeasure = {
+                    engine.nextMeasure()
+                    snapshot = engine.snapshot()
+                },
+                onTogglePlay = {
+                    if (isTempoPlaying) {
+                        isTempoPlaying = false
                     } else {
-                        OutlinedButton(onClick = {
-                            engine.previousMeasure()
-                            snapshot = engine.snapshot()
-                        }) {
-                            Text("◀")
-                        }
-                        FilterChip(
-                            selected = activeLoopRange != null,
-                            onClick = {
-                                pendingLoopRange = activeLoopRange ?: (snapshot.currentMeasure..snapshot.currentMeasure)
-                                isSelectingLoop = true
-                            },
-                            label = {
-                                Text(
-                                    activeLoopRange?.let { r ->
-                                        if (r.first == r.last) "Loop ${r.first}" else "Loop ${r.first}–${r.last}"
-                                    } ?: "Repeat",
-                                )
-                            },
-                        )
-                        if (activeLoopRange != null) {
-                            TextButton(onClick = {
-                                val currentBar = snapshot.currentMeasure
-                                engine.setMeasureLoop(null, null)
-                                pendingLoopRange = null
-                                jumpToMeasure(currentBar)
-                            }) {
-                                Text("×", color = Color(0xFFE09F9F))
-                            }
-                        }
-                        OutlinedButton(onClick = {
-                            engine.nextMeasure()
-                            snapshot = engine.snapshot()
-                        }) {
-                            Text("▶")
-                        }
-                        FilterChip(
-                            selected = isTempoPlaying,
-                            onClick = {
-                                if (isTempoPlaying) {
-                                    isTempoPlaying = false
-                                } else {
-                                    tempoMode = true
-                                    synthAudioEnabled = true
-                                    isTempoPlaying = true
-                                }
-                            },
-                            label = {
-                                Text(
-                                    if (isTempoPlaying) "■ Stop" else "Play",
-                                    color = if (isTempoPlaying) Color(0xFFFF8F8F) else Color(0xFF7CD49B),
-                                )
-                            },
-                        )
-                        FilterChip(
-                            selected = isRecording,
-                            onClick = {
-                                if (isRecording) {
-                                    val finished = recorder.stop()
-                                    isRecording = false
-                                    val defaultName = MidiRecorder.defaultRecordingName(score.title)
-                                    pendingSave = finished to defaultName
-                                } else {
-                                    recorder.start()
-                                    isRecording = true
-                                }
-                            },
-                            label = {
-                                Text(
-                                    if (isRecording) "● ${formatDuration(recordingElapsedSec)}" else "● Rec",
-                                    color = if (isRecording) Color(0xFFFF8F8F) else Color(0xFFD6DAE2),
-                                )
-                            },
-                        )
-                        OutlinedButton(onClick = { showToolsSheet = true }) {
-                            Text("Tools")
-                        }
-                        MidiStatusPill(
-                            connectedName = connectedDevice?.let { "${it.name} · ${it.transport.name}" },
-                            onClick = onOpenMidiSheet,
-                        )
+                        tempoMode = true
+                        synthAudioEnabled = true
+                        isTempoPlaying = true
                     }
-                }
-            }
+                },
+                onToggleRecord = {
+                    if (isRecording) {
+                        val finished = recorder.stop()
+                        isRecording = false
+                        val defaultName = MidiRecorder.defaultRecordingName(score.title)
+                        pendingSave = finished to defaultName
+                    } else {
+                        recorder.start()
+                        isRecording = true
+                    }
+                },
+                onOpenTools = { showToolsSheet = true },
+                onOpenMidiSheet = onOpenMidiSheet,
+            )
 
-            // Optional compact tempo-guided playback bar
             if (tempoMode) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF161A22))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Button(
-                        onClick = { isTempoPlaying = !isTempoPlaying },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF5BA4FC),
-                            contentColor = Color(0xFF07111C),
-                        ),
-                    ) {
-                        Text(if (isTempoPlaying) "Pause" else "Play")
-                    }
-                    FilterChip(
-                        selected = synthAudioEnabled,
-                        onClick = { synthAudioEnabled = !synthAudioEnabled },
-                        label = { Text(if (synthAudioEnabled) "Sound On" else "Sound Off") },
-                    )
-                    if (synthAudioEnabled && !(sendToPiano && canSendMidi)) {
-                        FilterChip(
-                            selected = pianoVoice == PianoVoice.GRAND,
-                            onClick = {
-                                val next = if (pianoVoice == PianoVoice.GRAND) PianoVoice.FELT else PianoVoice.GRAND
-                                pianoVoice = next
-                                globalPrefs.savePianoVoice(next.name)
-                            },
-                            label = { Text(if (pianoVoice == PianoVoice.GRAND) "Grand" else "Felt") },
-                        )
-                    }
-                    FilterChip(
-                        selected = metronomeClickEnabled,
-                        onClick = { metronomeClickEnabled = !metronomeClickEnabled },
-                        label = { Text("Click") },
-                    )
-                    if (synthAudioEnabled && canSendMidi) {
-                        FilterChip(
-                            selected = sendToPiano,
-                            onClick = { sendToPiano = !sendToPiano },
-                            label = { Text(if (sendToPiano) "Out: FP-10" else "Out: Tablet") },
-                        )
-                    }
-                    // Quiet visual metronome beat pulse
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(if (beatPulseOn) Color(0xFF5BD187) else Color(0xFF2B3240)),
-                    )
-                    Text(
-                        text = "Speed: $tempoPercent% (${(score.initialBpm * tempoPercent / 100.0).toInt()} BPM)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFFD6DAE2),
-                    )
-                    if (rhythmSummary.sampleCount > 0) {
-                        Text(
-                            text = rhythmSummary.formatCompact(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFF8CC0FF),
-                        )
-                    }
-                    val tempoSliderState = remember {
-                        SliderState(
-                            value = tempoPercent.toFloat(),
-                            trackRange = 25f..120f,
-                        )
-                    }
-                    LaunchedEffect(tempoPercent) {
-                        val target = tempoPercent.toFloat()
-                        if (tempoSliderState.value != target) {
-                            tempoSliderState.value = target
-                        }
-                    }
-                    Slider(
-                        state = tempoSliderState,
-                        onValueChange = {
-                            tempoSliderState.value = it
-                            tempoPercent = ((it.toInt() / 5) * 5).coerceIn(25, 120)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                PracticeTempoBar(
+                    isTempoPlaying = isTempoPlaying,
+                    synthAudioEnabled = synthAudioEnabled,
+                    pianoVoice = pianoVoice,
+                    metronomeClickEnabled = metronomeClickEnabled,
+                    canSendMidi = canSendMidi,
+                    sendToPiano = sendToPiano,
+                    beatPulseOn = beatPulseOn,
+                    tempoPercent = tempoPercent,
+                    initialBpm = score.initialBpm,
+                    rhythmSummary = rhythmSummary,
+                    onToggleTempoPlaying = { isTempoPlaying = !isTempoPlaying },
+                    onToggleSynthAudio = { synthAudioEnabled = !synthAudioEnabled },
+                    onTogglePianoVoice = {
+                        val next = if (pianoVoice == PianoVoice.GRAND) PianoVoice.FELT else PianoVoice.GRAND
+                        pianoVoice = next
+                        globalPrefs.savePianoVoice(next.name)
+                    },
+                    onToggleMetronomeClick = { metronomeClickEnabled = !metronomeClickEnabled },
+                    onToggleSendToPiano = { sendToPiano = !sendToPiano },
+                    onTempoPercentChange = { tempoPercent = it },
+                )
             }
 
             // Grand-staff sheet music stage (keep full stationary page even when repeating one bar)
@@ -673,63 +482,11 @@ fun PracticeScreen(
 
             // Bottom readout + 88-key visualizer (hidden completely in Simple Mode)
             if (!simpleMode) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val expectedText = if (snapshot.expectedPitches.isEmpty()) {
-                        "Complete"
-                    } else {
-                        "Expected: " + snapshot.expectedPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
-                    }
-                    val wrongText = if (snapshot.wrongPitches.isEmpty()) {
-                        ""
-                    } else {
-                        "   ·   Wrong: " + snapshot.wrongPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
-                    }
-                    Row(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = expectedText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFF8CC0FF),
-                        )
-                        if (wrongText.isNotEmpty()) {
-                            Text(
-                                text = wrongText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                                color = Color(0xFFE86C6C),
-                            )
-                        }
-                    }
+                PracticeBottomReadout(
+                    snapshot = snapshot,
+                    sustainPedal = sustainPedal,
+                )
 
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "Sustain $sustainPedal",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF9AA3B2),
-                        )
-                        LinearProgressIndicator(
-                            progress = { sustainPedal / 127f },
-                            modifier = Modifier
-                                .width(110.dp)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = Color(0xFF5BA4FC),
-                            trackColor = Color(0xFF2A303C),
-                        )
-                    }
-                }
-
-                // Anchored 88-key visualizer showing expected (blue), correct (green), and wrong (red)
                 PianoKeyboardView(
                     activeNotes = activeNotes,
                     expectedNotes = snapshot.expectedPitches,
@@ -768,9 +525,7 @@ fun PracticeScreen(
                 simpleMode = next
                 globalPrefs.saveSimpleMode(next)
             },
-            onToggleAutoFingering = {
-                autoFingering = !autoFingering
-            },
+            onToggleAutoFingering = { autoFingering = !autoFingering },
             onOpenTracks = { showTracksSheet = true },
             onOpenInsights = { showInsightsSheet = true },
             onOpenTakes = {
@@ -796,9 +551,7 @@ fun PracticeScreen(
             onAssign = { trackIdx, hand ->
                 trackAssignments = trackAssignments + (trackIdx to hand)
             },
-            onSplitPointChange = { newSplit ->
-                splitPoint = newSplit
-            },
+            onSplitPointChange = { newSplit -> splitPoint = newSplit },
             onDismiss = { showTracksSheet = false },
         )
     }
@@ -901,96 +654,34 @@ fun PracticeScreen(
     editingFingeringNote?.let { note ->
         val overrideKey = "${note.trackIndex}:${note.startTick}:${note.pitch}"
         val currentOverride = fingeringOverrides[overrideKey] ?: note.fingering
-        AlertDialog(
-            onDismissRequest = { editingFingeringNote = null },
-            containerColor = Color(0xFF1A1F28),
-            titleContentColor = Color(0xFFF3F5F8),
-            textContentColor = Color(0xFFD6DAE2),
-            title = { Text("Edit Fingering · ${MidiConstants.noteName(note.pitch)}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Tip: Long-press any note on the sheet to set or clear its finger number.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF9AA3B2),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (f in 1..5) {
-                            FilterChip(
-                                selected = currentOverride == f,
-                                onClick = {
-                                    val updated = fingeringOverrides + (overrideKey to f)
-                                    fingeringOverrides = updated
-                                    globalPrefs.saveFingeringOverrides(scoreId, updated)
-                                    editingFingeringNote = null
-                                },
-                                label = { Text(f.toString(), fontWeight = FontWeight.Bold) },
-                            )
-                        }
-                    }
-                }
+        EditFingeringDialog(
+            note = note,
+            currentFingering = currentOverride,
+            onSelectFingering = { f ->
+                val updated = fingeringOverrides + (overrideKey to f)
+                fingeringOverrides = updated
+                globalPrefs.saveFingeringOverrides(scoreId, updated)
+                editingFingeringNote = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val updated = fingeringOverrides - overrideKey
-                        fingeringOverrides = updated
-                        globalPrefs.saveFingeringOverrides(scoreId, updated)
-                        editingFingeringNote = null
-                    },
-                ) {
-                    Text("Clear", color = Color(0xFFE08C8C))
-                }
+            onClearFingering = {
+                val updated = fingeringOverrides - overrideKey
+                fingeringOverrides = updated
+                globalPrefs.saveFingeringOverrides(scoreId, updated)
+                editingFingeringNote = null
             },
-            dismissButton = {
-                TextButton(onClick = { editingFingeringNote = null }) {
-                    Text("Cancel")
-                }
-            },
+            onDismiss = { editingFingeringNote = null },
         )
     }
 
     if (showRenameDialog) {
-        var editedTitle by remember(scoreId, score.title) { mutableStateOf(score.title) }
-        val trimmed = editedTitle.trim()
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            containerColor = Color(0xFF1A1F28),
-            titleContentColor = Color(0xFFF3F5F8),
-            textContentColor = Color(0xFFD6DAE2),
-            title = { Text("Rename Score") },
-            text = {
-                OutlinedTextField(
-                    value = editedTitle,
-                    onValueChange = { editedTitle = it },
-                    label = { Text("Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        RenameScoreDialog(
+            scoreId = scoreId,
+            currentTitle = score.title,
+            onSave = { trimmed ->
+                onRenameScore(trimmed)
+                showRenameDialog = false
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onRenameScore(trimmed)
-                        showRenameDialog = false
-                    },
-                    enabled = trimmed.isNotEmpty() && trimmed != score.title,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF5BA4FC),
-                        contentColor = Color(0xFF07111C),
-                    ),
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) {
-                    Text("Cancel")
-                }
-            },
+            onDismiss = { showRenameDialog = false },
         )
     }
 }
