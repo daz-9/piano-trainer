@@ -279,7 +279,44 @@ fun SheetMusicView(
                 )
 
                 val measureSteps = stepsByMeasure[mNum].orEmpty()
-                if (measureSteps.isEmpty()) continue
+                if (measureSteps.isEmpty()) {
+                    // Draw whole-measure rests on both staves (hanging below line 4 = index 1 from top).
+                    val restW = staffSpacing * 1.15f
+                    val restH = staffSpacing * 0.46f
+                    val midX = mStartX + measureWidth / 2f
+                    drawRect(
+                        color = InkColor,
+                        topLeft = Offset(midX - restW / 2f, trebleTopY + staffSpacing),
+                        size = Size(restW, restH),
+                    )
+                    drawRect(
+                        color = InkColor,
+                        topLeft = Offset(midX - restW / 2f, bassTopY + staffSpacing),
+                        size = Size(restW, restH),
+                    )
+                    continue
+                }
+
+                // Whole-measure rest if one hand is completely silent for the whole measure.
+                val hasTrebleInMeasure = measureSteps.any { s -> s.notes.any { it.clef == StaffClef.TREBLE } }
+                val hasBassInMeasure = measureSteps.any { s -> s.notes.any { it.clef == StaffClef.BASS } }
+                val restW = staffSpacing * 1.15f
+                val restH = staffSpacing * 0.46f
+                val midX = mStartX + measureWidth / 2f
+                if (!hasTrebleInMeasure) {
+                    drawRect(
+                        color = InkColor.copy(alpha = 0.78f),
+                        topLeft = Offset(midX - restW / 2f, trebleTopY + staffSpacing),
+                        size = Size(restW, restH),
+                    )
+                }
+                if (!hasBassInMeasure) {
+                    drawRect(
+                        color = InkColor.copy(alpha = 0.78f),
+                        topLeft = Offset(midX - restW / 2f, bassTopY + staffSpacing),
+                        size = Size(restW, restH),
+                    )
+                }
 
                 val padX = staffSpacing * 1.4f
                 val innerW = (measureWidth - padX * 2f).coerceAtLeast(24f)
