@@ -45,6 +45,7 @@ import dev.daz.pianotrainer.score.HandAssignment
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
+import dev.daz.pianotrainer.score.PracticeInsightsTracker
 import dev.daz.pianotrainer.score.SavedScorePrefs
 import dev.daz.pianotrainer.score.Score
 import dev.daz.pianotrainer.score.TempoMap
@@ -68,8 +69,12 @@ fun PracticeScreen(
     var splitPoint by remember(scoreId) { mutableStateOf(initialPrefs.splitPoint) }
     var tempoPercent by remember(scoreId) { mutableStateOf(initialPrefs.tempoPercent) }
     var showTracksSheet by remember(scoreId) { mutableStateOf(false) }
+    var showInsightsSheet by remember(scoreId) { mutableStateOf(false) }
     var tempoMode by remember(scoreId) { mutableStateOf(false) }
     var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
+
+    val insightsTracker = remember(scoreId) { PracticeInsightsTracker() }
+    var insightsVersion by remember(scoreId) { mutableStateOf(0) }
 
     val prepared = remember(score, trackAssignments, splitPoint) {
         NotationMapper.prepare(score, handAssignments = trackAssignments, splitPoint = splitPoint)
@@ -114,14 +119,44 @@ fun PracticeScreen(
         )
     }
 
-    // Subscribe to live MIDI NoteOn / NoteOff events to drive verification (and wait-for-note advancement).
+    // Subscribe to live MIDI NoteOn / NoteOff events to drive verification + practice insights.
     LaunchedEffect(engine, midiManager) {
+        var stepShownAtMs = System.currentTimeMillis()
+        var lastCompletedMeasure: Int? = null
+
         midiManager.events.collect { event ->
-            snapshot = when (event) {
+            val before = engine.snapshot()
+            val after = when (event) {
                 is MidiEvent.NoteOn -> engine.onNoteOn(event.note)
                 is MidiEvent.NoteOff -> engine.onNoteOff(event.note)
-                else -> snapshot
+                else -> before
             }
+
+            if (event is MidiEvent.NoteOn) {
+                val advanced = after.stepIndex != before.stepIndex || (after.isComplete && !before.isComplete)
+                if (advanced) {
+                    val elapsed = (System.currentTimeMillis() - stepShownAtMs).coerceAtLeast(0L)
+                    insightsTracker.recordStepCompleted(
+                        expectedPitches = before.expectedPitches,
+                        fromMeasure = lastCompletedMeasure,
+                        toMeasure = before.currentMeasure,
+                        elapsedMs = elapsed,
+                    )
+                    lastCompletedMeasure = before.currentMeasure
+                    stepShownAtMs = System.currentTimeMillis()
+                    insightsVersion++
+                } else if (event.note in after.wrongPitches && event.note !in before.wrongPitches) {
+                    insightsTracker.recordWrongNote(
+                        expectedPitches = after.expectedPitches,
+                        wrongPitch = event.note,
+                        fromMeasure = lastCompletedMeasure,
+                        toMeasure = after.currentMeasure,
+                    )
+                    insightsVersion++
+                }
+            }
+
+            snapshot = after
         }
     }
 
@@ -156,10 +191,11 @@ fun PracticeScreen(
         }
     }
 
-    // Close sub-modes (Tracks sheet / bar loop selection) on back before exiting PracticeScreen.
-    BackHandler(enabled = showTracksSheet || isSelectingLoop) {
+    // Close sub-modes (Tracks / Insights sheet / bar loop selection) on back before exiting PracticeScreen.
+    BackHandler(enabled = showTracksSheet || showInsightsSheet || isSelectingLoop) {
         when {
             showTracksSheet -> showTracksSheet = false
+            showInsightsSheet -> showInsightsSheet = false
             isSelectingLoop -> {
                 isSelectingLoop = false
                 pendingLoopRange = null
@@ -247,6 +283,9 @@ fun PracticeScreen(
                     }
                     OutlinedButton(onClick = { showTracksSheet = true }) {
                         Text("Tracks")
+                    }
+                    OutlinedButton(onClick = { showInsightsSheet = true }) {
+                        Text("Insights")
                     }
                     FilterChip(
                         selected = tempoMode,
@@ -483,6 +522,23 @@ fun PracticeScreen(
                 splitPoint = newSplit
             },
             onDismiss = { showTracksSheet = false },
+        )
+    }
+
+    if (showInsightsSheet) {
+        val summary = remember(insightsVersion) { insightsTracker.summary() }
+        TroubleSpotsSheet(
+            summary = summary,
+            onLoopRange = { range ->
+                engine.setMeasureLoop(range.first, range.last)
+                snapshot = engine.snapshot()
+                showInsightsSheet = false
+            },
+            onClearStats = {
+                insightsTracker.clear()
+                insightsVersion++
+            },
+            onDismiss = { showInsightsSheet = false },
         )
     }
 }
