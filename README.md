@@ -2,6 +2,8 @@
 
 A non-gamified, Kotlin-first Android piano learning app focused on **Bluetooth LE MIDI** (with **USB MIDI** support), designed and tested with a **Roland FP-10** and a **Samsung Galaxy Tab S9 FE+ (SM-X610)**.
 
+> **Note:** This app is designed for **tablets in landscape mode** (`2560×1600`) and has **not** been tested on phones.
+
 - **MIDI only** — no microphone/audio input listening (`RECORD_AUDIO` is never requested).
 - **No gamification** — calm, honest, distraction-free practice.
 - **No falling-note bars** — stationary white-paper grand-staff sheet music (`Bravura` SMuFL) with live right/wrong MIDI feedback.
