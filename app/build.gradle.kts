@@ -40,8 +40,9 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    // Explicit Material 3 1.5.0 for Material 3 Expressive (M3E) components
-    implementation("androidx.compose.material3:material3:1.5.0")
+    // Uses Compose BOM 2024.12.01 (material3 1.3.1) for compileSdk 35 / AGP 8.7.3.
+    // Bump AGP + compileSdk to 37 together when adopting material3:1.5.0 (M3E) in Step 3.
+    implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
