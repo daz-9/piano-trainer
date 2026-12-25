@@ -88,6 +88,9 @@ object MusicXmlImporter {
         val timeSignatures = mutableListOf<TimeSigChange>()
         val keySignatures = mutableListOf<KeySigChange>()
         val dynamics = mutableListOf<DynamicMarking>()
+        val pedalMarkings = mutableListOf<PedalMarking>()
+        val hairpins = mutableListOf<HairpinMarking>()
+        var openWedge: Pair<Long, Boolean>? = null // (startTick, isCrescendo)
         val notesByStaff = LinkedHashMap<Int, MutableList<RawNote>>()
         var maxTick = 0L
 
@@ -135,6 +138,38 @@ object MusicXmlImporter {
                                         val firstDyn = childElements(dynEl).firstOrNull()?.tagName
                                         if (!firstDyn.isNullOrBlank() && firstDyn != "other-dynamics") {
                                             dynamics.add(DynamicMarking(tick = cursorTick, label = firstDyn))
+                                        }
+                                    }
+                                    for (pedalEl in childElements(dirType, "pedal")) {
+                                        when (pedalEl.getAttribute("type").lowercase()) {
+                                            "start" -> pedalMarkings.add(PedalMarking(tick = cursorTick, isDown = true))
+                                            "stop" -> pedalMarkings.add(PedalMarking(tick = cursorTick, isDown = false))
+                                            "change" -> {
+                                                pedalMarkings.add(PedalMarking(tick = cursorTick, isDown = false))
+                                                pedalMarkings.add(PedalMarking(tick = cursorTick, isDown = true))
+                                            }
+                                        }
+                                    }
+                                    for (wedgeEl in childElements(dirType, "wedge")) {
+                                        when (wedgeEl.getAttribute("type").lowercase()) {
+                                            "crescendo" -> {
+                                                openWedge?.let { (st, cresc) ->
+                                                    if (cursorTick > st) hairpins.add(HairpinMarking(st, cursorTick, cresc))
+                                                }
+                                                openWedge = cursorTick to true
+                                            }
+                                            "diminuendo" -> {
+                                                openWedge?.let { (st, cresc) ->
+                                                    if (cursorTick > st) hairpins.add(HairpinMarking(st, cursorTick, cresc))
+                                                }
+                                                openWedge = cursorTick to false
+                                            }
+                                            "stop" -> {
+                                                openWedge?.let { (st, cresc) ->
+                                                    if (cursorTick > st) hairpins.add(HairpinMarking(st, cursorTick, cresc))
+                                                }
+                                                openWedge = null
+                                            }
                                         }
                                     }
                                 }
@@ -242,6 +277,11 @@ object MusicXmlImporter {
             )
         }.filter { it.notes.isNotEmpty() }
 
+        // Close any trailing open hairpin wedge cleanly at end of score.
+        openWedge?.let { (st, cresc) ->
+            if (maxTick > st) hairpins.add(HairpinMarking(st, maxTick, cresc))
+        }
+
         return Score(
             title = title.trim().ifBlank { fallbackTitle },
             smfFormat = 1,
@@ -253,6 +293,8 @@ object MusicXmlImporter {
             totalTicks = maxTick,
             durationMs = TempoMap.tickToMs(maxTick, tempoChanges, TARGET_TPQ),
             dynamics = dynamics.sortedBy { it.tick },
+            pedalMarkings = pedalMarkings.sortedBy { it.tick },
+            hairpins = hairpins.sortedBy { it.startTick },
         )
     }
 

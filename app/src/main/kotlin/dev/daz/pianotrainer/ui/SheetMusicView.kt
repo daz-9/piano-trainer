@@ -71,6 +71,8 @@ private object Smufl {
     const val REST_QUARTER = "\uE4E5"
     const val REST_EIGHTH = "\uE4E6"
     const val REST_SIXTEENTH = "\uE4E7"
+    const val PEDAL_DOWN = "\uE650"
+    const val PEDAL_UP = "\uE655"
 }
 
 private data class NoteHitTarget(
@@ -409,6 +411,24 @@ private fun GrandStaffSystemRow(
         var prevTimeSig = sysTimeSig
         val systemCurves = mutableListOf<CurveAnchor>()
         val naturalGlyph = if (hasBravura) Smufl.NATURAL else "♮"
+        val pedalY = bassTopY + staffHeight + staffSpacing * 2.55f
+        val pedalDownGlyph = if (hasBravura) Smufl.PEDAL_DOWN else "Ped."
+        val pedalUpGlyph = if (hasBravura) Smufl.PEDAL_UP else "*"
+        val measureLenByNum = prepared.measures.associate { it.number to it.lengthTicks }
+
+        fun tickToSystemX(tick: Long): Float? {
+            for (cIdx in sysMeasures.indices) {
+                val mn = sysMeasures[cIdx]
+                val ms = measureStartByNum[mn] ?: continue
+                val ml = (measureLenByNum[mn] ?: (tpq.toLong() * 4L)).coerceAtLeast(1L)
+                if (tick in ms..(ms + ml)) {
+                    val mx = headerX + cIdx * measureWidth
+                    val frac = ((tick - ms).toDouble() / ml.toDouble()).toFloat().coerceIn(0f, 1f)
+                    return mx + staffSpacing * 1.1f + frac * (measureWidth - staffSpacing * 1.8f).coerceAtLeast(12f)
+                }
+            }
+            return null
+        }
 
         for (mCol in sysMeasures.indices) {
             val mNum = sysMeasures[mCol]
@@ -855,6 +875,39 @@ private fun GrandStaffSystemRow(
                     activeSlurStart = null
                 }
             }
+        }
+
+        // Draw dynamic hairpin wedges ("<" crescendo, ">" decrescendo) between the staves.
+        val sysStartTick = measureStartByNum[sysMeasures.first()] ?: 0L
+        val lastM = sysMeasures.last()
+        val sysEndTick = (measureStartByNum[lastM] ?: sysStartTick) + (measureLenByNum[lastM] ?: (tpq.toLong() * 4L))
+        val wedgeHalfH = staffSpacing * 0.46f
+        val wedgeY = dynamicsY - staffSpacing * 0.25f
+        for (hp in score.hairpins) {
+            if (hp.endTick <= sysStartTick || hp.startTick >= sysEndTick) continue
+            val sx = if (hp.startTick < sysStartTick) headerX else (tickToSystemX(hp.startTick) ?: continue)
+            val ex = if (hp.endTick > sysEndTick) (headerX + sysMeasures.size * measureWidth) else (tickToSystemX(hp.endTick) ?: continue)
+            if (ex - sx < 10f) continue
+            if (hp.isCrescendo) {
+                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY), Offset(ex, wedgeY - wedgeHalfH), strokeWidth = 2.0f)
+                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY), Offset(ex, wedgeY + wedgeHalfH), strokeWidth = 2.0f)
+            } else {
+                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY - wedgeHalfH), Offset(ex, wedgeY), strokeWidth = 2.0f)
+                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY + wedgeHalfH), Offset(ex, wedgeY), strokeWidth = 2.0f)
+            }
+        }
+
+        // Draw sustain pedal markings ("Ped." / release asterisk "*") below the bass staff.
+        if (score.pedalMarkings.isNotEmpty()) {
+            musicPaint.color = android.graphics.Color.rgb(36, 40, 48)
+            musicPaint.textSize = if (hasBravura) staffSpacing * 3.1f else staffSpacing * 1.45f
+            for (pm in score.pedalMarkings) {
+                if (pm.tick < sysStartTick || pm.tick >= sysEndTick) continue
+                val px = tickToSystemX(pm.tick) ?: continue
+                val glyph = if (pm.isDown) pedalDownGlyph else pedalUpGlyph
+                drawContext.canvas.nativeCanvas.drawText(glyph, px, pedalY.coerceAtMost(h - staffSpacing * 0.4f), musicPaint)
+            }
+            musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
         }
     }
 }

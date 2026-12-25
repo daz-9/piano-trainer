@@ -137,4 +137,33 @@ class MusicXmlImporterTest {
         assertEquals(true, notes[0].slurStart)
         assertEquals(true, notes[1].slurEnd)
     }
+
+    @Test
+    fun parsesPedalAndHairpinWedgeMarkings() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <direction><direction-type><pedal type="start"/></direction-type></direction>
+                  <direction><direction-type><wedge type="crescendo"/></direction-type></direction>
+                  <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><staff>1</staff></note>
+                  <direction><direction-type><wedge type="stop"/></direction-type></direction>
+                  <direction><direction-type><pedal type="stop"/></direction-type></direction>
+                  <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><staff>1</staff></note>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+        val score = MusicXmlImporter.import(xml.toByteArray(Charsets.UTF_8), isCompressedMxl = false)
+        assertEquals(2, score.pedalMarkings.size)
+        assertEquals(true, score.pedalMarkings[0].isDown)
+        assertEquals(false, score.pedalMarkings[1].isDown)
+        assertEquals(1, score.hairpins.size)
+        assertEquals(true, score.hairpins[0].isCrescendo)
+        assertEquals(0L, score.hairpins[0].startTick)
+        assertEquals(960L, score.hairpins[0].endTick)
+    }
 }

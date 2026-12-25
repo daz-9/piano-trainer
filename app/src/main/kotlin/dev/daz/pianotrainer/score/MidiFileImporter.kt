@@ -44,6 +44,7 @@ object MidiFileImporter {
         val rawTempos = mutableListOf<Pair<Long, Int>>()
         val timeSignatures = mutableListOf<TimeSigChange>()
         val keySignatures = mutableListOf<KeySigChange>()
+        val pedalMarkings = mutableListOf<PedalMarking>()
         var detectedTitle: String? = null
         val rawTracks = mutableListOf<RawTrackNotes>()
         var maxTick = 0L
@@ -131,6 +132,14 @@ object MidiFileImporter {
                         seenChannels.add(channel)
                         closeNote(openNotes, key, absoluteTick, finishedNotes)
                     }
+
+                    type == 0xB0 -> {
+                        val controller = msg.msb.toInt() and 0x7F
+                        val value = msg.lsb.toInt() and 0x7F
+                        if (controller == 64) {
+                            pedalMarkings.add(PedalMarking(tick = absoluteTick, isDown = value >= 64))
+                        }
+                    }
                 }
             }
 
@@ -196,6 +205,15 @@ object MidiFileImporter {
             .sortedBy { it.tick }
             .ifEmpty { listOf(KeySigChange(0L, 0, false)) }
 
+        // Deduplicate consecutive identical pedal states so repeated CC 64=127 events don't spam "Ped.".
+        val cleanPedals = mutableListOf<PedalMarking>()
+        for (p in pedalMarkings.sortedBy { it.tick }) {
+            val prev = cleanPedals.lastOrNull()
+            if (prev != null && prev.isDown == p.isDown) continue
+            if (prev != null && prev.tick == p.tick && p.isDown == prev.isDown) continue
+            cleanPedals.add(p)
+        }
+
         return Score(
             title = detectedTitle?.takeIf { it.isNotBlank() } ?: fallbackTitle,
             smfFormat = music.format.toInt(),
@@ -206,6 +224,7 @@ object MidiFileImporter {
             keySignatures = sortedKeySigs,
             totalTicks = maxTick,
             durationMs = TempoMap.tickToMs(maxTick, tempoChanges, tpq),
+            pedalMarkings = cleanPedals,
         )
     }
 

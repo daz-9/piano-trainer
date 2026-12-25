@@ -63,6 +63,24 @@ data class DynamicMarking(
     val label: String,
 )
 
+/**
+ * Sustain/damper pedal marking (CC 64 / MusicXML <pedal>):
+ * [isDown] = true draws "Ped.", false draws the release asterisk "*".
+ */
+data class PedalMarking(
+    val tick: Long,
+    val isDown: Boolean,
+)
+
+/**
+ * Dynamic hairpin wedge (crescendo "<" or decrescendo ">") spanning [startTick]..[endTick].
+ */
+data class HairpinMarking(
+    val startTick: Long,
+    val endTick: Long,
+    val isCrescendo: Boolean,
+)
+
 data class ScorePart(
     val trackIndex: Int,
     val name: String,
@@ -89,6 +107,8 @@ data class Score(
     val totalTicks: Long,
     val durationMs: Double,
     val dynamics: List<DynamicMarking> = emptyList(),
+    val pedalMarkings: List<PedalMarking> = emptyList(),
+    val hairpins: List<HairpinMarking> = emptyList(),
 ) {
     val initialBpm: Double
         get() = tempoChanges.firstOrNull()?.bpm ?: 120.0
