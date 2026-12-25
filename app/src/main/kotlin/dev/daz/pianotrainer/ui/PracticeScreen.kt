@@ -35,12 +35,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.midi.FinishedRecording
 import dev.daz.pianotrainer.midi.MidiConnectionManager
 import dev.daz.pianotrainer.midi.MidiConstants
 import dev.daz.pianotrainer.midi.MidiEvent
+import dev.daz.pianotrainer.midi.MidiRecorder
+import dev.daz.pianotrainer.midi.MidiRecordingRepository
+import dev.daz.pianotrainer.midi.StoredRecording
 import dev.daz.pianotrainer.score.HandAssignment
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.PracticeCoach
@@ -50,7 +55,11 @@ import dev.daz.pianotrainer.score.PracticeInsightsTracker
 import dev.daz.pianotrainer.score.SavedScorePrefs
 import dev.daz.pianotrainer.score.Score
 import dev.daz.pianotrainer.score.TempoMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 
 @Composable
 fun PracticeScreen(
@@ -74,8 +83,31 @@ fun PracticeScreen(
     var tempoMode by remember(scoreId) { mutableStateOf(false) }
     var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val recordingRepository = remember(context) { MidiRecordingRepository(context) }
+    val recorder = remember { MidiRecorder() }
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingElapsedSec by remember { mutableStateOf(0) }
+    var pendingSave by remember { mutableStateOf<Pair<FinishedRecording, String>?>(null) }
+    var showRecordingsSheet by remember { mutableStateOf(false) }
+    var recordings by remember { mutableStateOf<List<StoredRecording>>(emptyList()) }
+    var recordingStatus by remember { mutableStateOf<String?>(null) }
+
     val insightsTracker = remember(scoreId) { PracticeInsightsTracker() }
     var insightsVersion by remember(scoreId) { mutableStateOf(0) }
+
+    // Update live recording timer once per second while recording.
+    LaunchedEffect(isRecording) {
+        if (!isRecording) {
+            recordingElapsedSec = 0
+            return@LaunchedEffect
+        }
+        while (isRecording) {
+            recordingElapsedSec = (recorder.elapsedMs() / 1000L).toInt()
+            delay(500L)
+        }
+    }
 
     val prepared = remember(score, trackAssignments, splitPoint) {
         NotationMapper.prepare(score, handAssignments = trackAssignments, splitPoint = splitPoint)
@@ -126,6 +158,7 @@ fun PracticeScreen(
         var lastCompletedMeasure: Int? = null
 
         midiManager.events.collect { event ->
+            recorder.record(event)
             val before = engine.snapshot()
             val after = when (event) {
                 is MidiEvent.NoteOn -> engine.onNoteOn(event.note)
@@ -192,11 +225,12 @@ fun PracticeScreen(
         }
     }
 
-    // Close sub-modes (Tracks / Insights sheet / bar loop selection) on back before exiting PracticeScreen.
-    BackHandler(enabled = showTracksSheet || showInsightsSheet || isSelectingLoop) {
+    // Close sub-modes (Tracks / Insights / Recordings sheet / bar loop selection) on back before exiting PracticeScreen.
+    BackHandler(enabled = showTracksSheet || showInsightsSheet || showRecordingsSheet || isSelectingLoop) {
         when {
             showTracksSheet -> showTracksSheet = false
             showInsightsSheet -> showInsightsSheet = false
+            showRecordingsSheet -> showRecordingsSheet = false
             isSelectingLoop -> {
                 isSelectingLoop = false
                 pendingLoopRange = null
@@ -287,6 +321,35 @@ fun PracticeScreen(
                     }
                     OutlinedButton(onClick = { showInsightsSheet = true }) {
                         Text("Insights")
+                    }
+                    FilterChip(
+                        selected = isRecording,
+                        onClick = {
+                            if (isRecording) {
+                                val finished = recorder.stop()
+                                isRecording = false
+                                val defaultName = MidiRecorder.defaultRecordingName(score.title)
+                                pendingSave = finished to defaultName
+                            } else {
+                                recorder.start()
+                                isRecording = true
+                            }
+                        },
+                        label = {
+                            Text(
+                                if (isRecording) "● Stop ${formatDuration(recordingElapsedSec)}" else "Record",
+                                color = if (isRecording) Color(0xFFFF8F8F) else Color.Unspecified,
+                            )
+                        },
+                    )
+                    OutlinedButton(onClick = {
+                        recordingStatus = null
+                        coroutineScope.launch {
+                            recordings = withContext(Dispatchers.IO) { recordingRepository.listRecordings() }
+                        }
+                        showRecordingsSheet = true
+                    }) {
+                        Text("Takes")
                     }
                     FilterChip(
                         selected = tempoMode,
@@ -554,6 +617,46 @@ fun PracticeScreen(
                 insightsVersion++
             },
             onDismiss = { showInsightsSheet = false },
+        )
+    }
+
+    pendingSave?.let { (finished, defaultName) ->
+        SaveRecordingDialog(
+            defaultName = defaultName,
+            noteCount = finished.noteCount,
+            durationSec = (finished.durationMs / 1000L).toInt(),
+            onSave = { customName ->
+                pendingSave = null
+                coroutineScope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        recordingRepository.saveRecording(finished, customName, score.title)
+                    }
+                    recordingStatus = "Saved ${saved.fileName}"
+                    recordings = withContext(Dispatchers.IO) { recordingRepository.listRecordings() }
+                }
+            },
+            onDiscard = { pendingSave = null },
+        )
+    }
+
+    if (showRecordingsSheet) {
+        RecordingsSheet(
+            recordings = recordings,
+            statusMessage = recordingStatus,
+            onExport = { rec, destUri ->
+                coroutineScope.launch {
+                    val res = withContext(Dispatchers.IO) { recordingRepository.exportToUri(rec.id, destUri) }
+                    recordingStatus = if (res.isSuccess) "Exported ${rec.fileName}" else "Export failed"
+                }
+            },
+            onDelete = { rec ->
+                coroutineScope.launch {
+                    withContext(Dispatchers.IO) { recordingRepository.deleteRecording(rec.id) }
+                    recordings = withContext(Dispatchers.IO) { recordingRepository.listRecordings() }
+                    recordingStatus = "Deleted ${rec.fileName}"
+                }
+            },
+            onDismiss = { showRecordingsSheet = false },
         )
     }
 }
