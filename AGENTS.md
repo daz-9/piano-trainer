@@ -1,0 +1,93 @@
+# AGENTS.md — `piano-trainer`
+
+A **non-gamified, Kotlin-first Android piano learning app** built around **real MIDI keyboard input** (primary focus: **Bluetooth LE MIDI**; secondary: **USB MIDI**), tested on a **Roland FP-10** and a **Samsung Galaxy Tab S9 FE+ (SM-X610)**.
+
+---
+
+## 1. Product Philosophy & Scope
+
+- **Non-gamified:** No streaks, XP, hearts, badges, confetti, leaderboards, or guilt mechanics. Focus on calm, accurate, distraction-free practice (clear notation/feedback, slow-down/looping, hand separation, tempo control, wait-for-note mode, honest error reporting).
+- **MIDI only — NO microphone/audio input:** We do **not** listen to acoustic input via mic (`RECORD_AUDIO` must NOT be requested). All note/pedal detection comes exclusively from **MIDI** (`android.media.midi`).
+- **Primary transport: Bluetooth LE MIDI (BLE-MIDI).** Secondary transport: **USB MIDI** (class-compliant USB host). Both feed into a single unified MIDI abstraction layer.
+- **Language:** **Kotlin** wherever possible (UI, state, MIDI layer, music theory, exercise engine, persistence). Avoid C++/NDK unless a measured latency issue genuinely requires it.
+- **UI stack (planned):** Jetpack Compose + Material 3, landscape-first (tablet on music stand).
+
+---
+
+## 2. Verified Target Device & Environment Facts
+
+Do not guess or re-verify these unless targeting a different device:
+
+- **Tablet:** Samsung Galaxy Tab S9 FE+ (`SM-X610`, Wi-Fi)
+- **SoC / GPU:** Exynos 1380 (`aarch64`), ARM Mali-G68 MC5, 8 GB RAM
+- **Display:** 12.4", `2560×1600 @ 60 Hz` (`ro.sf.lcd_density=340` DPI) — plenty of room for grand staff + keyboard visualizer + controls in landscape
+- **OS:** Android 16 (API 36), One UI
+- **Verified Android hardware/software features (via `rish`):**
+  - `android.hardware.bluetooth`
+  - `android.hardware.bluetooth_le`
+  - `android.software.midi`
+  - `android.hardware.usb.host`
+  - `android.hardware.usb.accessory`
+- **Privileged shell in Termux:** `rish -c '...'` is available for installing APKs (`pm install`), launching/stopping the app, and pulling logs (`logcat`).
+- **Reference piano:** **Roland FP-10** (88-key PHA-4 Standard, supports both **Bluetooth LE MIDI** and **USB-B to USB-C MIDI**).
+
+### Roland FP-10 / Android BLE-MIDI Notes
+- The FP-10 does **not** use classic Bluetooth SPP; it uses standard **BLE-MIDI** (MIDI over GATT, service UUID `03B80E5A-EDE8-4B33-A751-6CE34EC4C700`, characteristic `7772E5DB-3868-4112-A1A9-F2669D106BF3`).
+- On Android, pair/connect BLE-MIDI **inside the app** via `BluetoothLeScanner` + `MidiManager.openBluetoothDevice(...)` rather than relying on Android's system Bluetooth Settings pairing screen (which often fails or doesn't expose BLE-MIDI devices reliably).
+- Android 12+ (API 31+) runtime permissions for BLE scanning/connecting:
+  - `BLUETOOTH_SCAN` (with `usesPermissionFlags="neverForLocation"` when location isn't needed)
+  - `BLUETOOTH_CONNECT`
+- Always request **high-priority / low-latency** GATT connection behavior where possible, and handle **auto-reconnect** and clean `MidiDevice.close()` on lifecycle/disconnect so the FP-10 doesn't stay stuck connected.
+- Handle **MIDI Running Status**, **Note On with velocity 0** (treated as Note Off), **Sustain Pedal (CC 64)**, and **USB hot-plug** (`MidiManager.DeviceCallback`).
+- Remember **Active Sensing (0xFE)** / **Clock (0xF8)** system real-time bytes: ignore/filter them cleanly before note parsing.
+- **Keep screen awake** (`FLAG_KEEP_SCREEN_ON`) during active practice sessions.
+
+---
+
+## 3. Repository Layout (Target)
+
+```text
+piano-trainer/
+├── AGENTS.md
+├── README.md
+├── .gitignore
+├── .github/workflows/       # CI APK build (GitHub Actions, JDK 17 + Gradle)
+├── docs/                    # Architecture notes, MIDI/FP-10 test notes
+└── app/
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── kotlin/          # Kotlin source (midi/, theory/, practice/, ui/)
+        └── res/
+```
+
+Suggested Kotlin package split under `app/src/main/kotlin/`:
+- `midi/` — `MidiConnectionManager`, BLE-MIDI scanner/connector, USB MIDI listener, `MidiMessageParser`, unified `MidiEvent` flow (`NoteOn`, `NoteOff`, `ControlChange`).
+- `theory/` — Pitch/MIDI note math, intervals, scales, chords, key signatures, enharmonic spelling.
+- `practice/` — Non-gamified session engine (wait-for-note, free play monitor, tempo/metronome, A-B looping, hands L/R/Both).
+- `ui/` — Landscape-first Jetpack Compose screens (device connection bar/sheet, piano keyboard view, grand staff/notation view, practice controls).
+
+---
+
+## 4. Build & Deployment Workflow
+
+This Termux environment has `openjdk-17` (`17.0.21.1`), `openjdk-21` (`21.0.13.1`, current default), and `kotlin` (`2.5.0` / `kotlinc`) installed locally for fast pure-Kotlin checks and unit tests. It does **not** have Gradle or the Android SDK/build-tools installed locally. Two supported build paths:
+
+1. **GitHub Actions (recommended — matches `hyprland-android-native`):**
+   - `ubuntu-latest`, `actions/setup-java@v4` (Temurin JDK 17), `gradle/actions/setup-gradle@v4`.
+   - Upload debug APK as an artifact / rolling pre-release.
+   - Pull on tablet with `gh` and install via `rish -c 'pm install -r app-debug.apk'`.
+2. **Local on-device Termux build (optional):**
+   - Install `gradle`, `aapt2`, `d8`, `apksigner`, `android-tools` via `pkg`, plus Android SDK `platforms;android-36` and `build-tools`. (`openjdk-17`, `openjdk-21`, and `kotlin` are already installed.)
+   - Heavier on tablet RAM/storage and slower than CI, especially for Jetpack Compose / AGP.
+
+---
+
+## 5. Hard Rules for Agents
+
+1. **Never request `RECORD_AUDIO`** or add microphone pitch detection. MIDI input only.
+2. **Never add gamification** (no XP, streaks, hearts, scores-as-confetti, or nagging notifications).
+3. **Treat BLE-MIDI as the first-class transport** and USB MIDI as a peer sharing the exact same `MidiEvent` stream/interface.
+4. **Always filter/handle MIDI edge cases:** Note-On velocity 0 = Note-Off, Running Status, multi-message packets, CC64 sustain pedal, system real-time bytes (0xF8–0xFF), and abrupt disconnects.
+5. **Check permissions cleanly for API 31–36** (`BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`, graceful denial states).
+6. **Keep secrets, keystores, and build artifacts out of git.**
+7. **Always verify before claiming success:** compile/build check, unit tests on MIDI parsing & music theory, and real-device test notes against the Roland FP-10.
