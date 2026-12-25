@@ -73,6 +73,7 @@ enum class NoteVisualDuration {
 data class NoteVisualShape(
     val duration: NoteVisualDuration,
     val dotted: Boolean,
+    val triplet: Boolean = false,
 ) {
     val isHollow: Boolean
         get() = duration == NoteVisualDuration.WHOLE || duration == NoteVisualDuration.HALF
@@ -98,7 +99,9 @@ object NoteDurationClassifier {
             beats >= 1.7 -> NoteVisualShape(NoteVisualDuration.HALF, dotted = false)
             beats >= 1.3 -> NoteVisualShape(NoteVisualDuration.QUARTER, dotted = true)
             beats >= 0.72 -> NoteVisualShape(NoteVisualDuration.QUARTER, dotted = false)
-            beats >= 0.36 -> NoteVisualShape(NoteVisualDuration.EIGHTH, dotted = false)
+            beats >= 0.60 -> NoteVisualShape(NoteVisualDuration.QUARTER, dotted = false, triplet = true)
+            beats >= 0.39 -> NoteVisualShape(NoteVisualDuration.EIGHTH, dotted = false)
+            beats >= 0.28 -> NoteVisualShape(NoteVisualDuration.EIGHTH, dotted = false, triplet = true)
             else -> NoteVisualShape(NoteVisualDuration.SIXTEENTH, dotted = false)
         }
     }

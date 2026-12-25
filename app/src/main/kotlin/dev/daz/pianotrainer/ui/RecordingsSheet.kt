@@ -18,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -113,6 +114,10 @@ fun RecordingsSheet(
     recordings: List<StoredRecording>,
     statusMessage: String?,
     onLoadBytes: (StoredRecording) -> ByteArray? = { null },
+    canSendToPiano: Boolean = false,
+    onSendNoteOn: (pitch: Int, velocity: Int) -> Unit = { _, _ -> },
+    onSendNoteOff: (pitch: Int) -> Unit = {},
+    onSendAllNotesOff: () -> Unit = {},
     onRename: (recording: StoredRecording, newName: String) -> Unit,
     onExport: (recording: StoredRecording, destinationUri: android.net.Uri) -> Unit,
     onDelete: (StoredRecording) -> Unit,
@@ -125,17 +130,22 @@ fun RecordingsSheet(
     var previewActiveNotes by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var previewProgress by remember { mutableStateOf(0f) }
     var previewElapsedSec by remember { mutableStateOf(0) }
+    var sendPreviewToPiano by remember { mutableStateOf(false) }
     val synth = remember { SimplePianoSynth() }
 
     DisposableEffect(Unit) {
-        onDispose { synth.release() }
+        onDispose {
+            onSendAllNotesOff()
+            synth.release()
+        }
     }
 
     // Visual + audio MIDI Take preview loop highlighting recorded notes on the 88-key keyboard.
-    LaunchedEffect(previewRecording) {
+    LaunchedEffect(previewRecording, sendPreviewToPiano, canSendToPiano) {
         val rec = previewRecording
         if (rec == null) {
             synth.allNotesOff()
+            onSendAllNotesOff()
             previewActiveNotes = emptyMap()
             previewProgress = 0f
             previewElapsedSec = 0
@@ -151,30 +161,35 @@ fun RecordingsSheet(
             previewRecording = null
             return@LaunchedEffect
         }
-        synth.start()
+        val usePianoOut = sendPreviewToPiano && canSendToPiano
+        if (!usePianoOut) synth.start()
         var prevHeld = emptyMap<Int, Int>()
         val startWall = System.currentTimeMillis()
-        while (previewRecording?.id == rec.id) {
-            val elapsedMs = (System.currentTimeMillis() - startWall).toDouble()
-            if (elapsedMs > totalMs + 150.0) break
-            val held = allNotes
-                .filter { elapsedMs >= it.startMs && elapsedMs < it.endMs }
-                .associate { it.pitch to it.velocity }
-            for (pitch in prevHeld.keys - held.keys) {
-                synth.noteOff(pitch)
-            }
-            for ((pitch, vel) in held) {
-                if (pitch !in prevHeld) {
-                    synth.noteOn(pitch, vel)
+        try {
+            while (previewRecording?.id == rec.id) {
+                val elapsedMs = (System.currentTimeMillis() - startWall).toDouble()
+                if (elapsedMs > totalMs + 150.0) break
+                val held = allNotes
+                    .filter { elapsedMs >= it.startMs && elapsedMs < it.endMs }
+                    .associate { it.pitch to it.velocity }
+                for (pitch in prevHeld.keys - held.keys) {
+                    if (usePianoOut) onSendNoteOff(pitch) else synth.noteOff(pitch)
                 }
+                for ((pitch, vel) in held) {
+                    if (pitch !in prevHeld) {
+                        if (usePianoOut) onSendNoteOn(pitch, vel) else synth.noteOn(pitch, vel)
+                    }
+                }
+                prevHeld = held
+                previewActiveNotes = held
+                previewProgress = (elapsedMs / totalMs).toFloat().coerceIn(0f, 1f)
+                previewElapsedSec = (elapsedMs / 1000.0).toInt()
+                delay(16L)
             }
-            prevHeld = held
-            previewActiveNotes = held
-            previewProgress = (elapsedMs / totalMs).toFloat().coerceIn(0f, 1f)
-            previewElapsedSec = (elapsedMs / 1000.0).toInt()
-            delay(16L)
+        } finally {
+            synth.allNotesOff()
+            if (usePianoOut) onSendAllNotesOff()
         }
-        synth.allNotesOff()
         previewActiveNotes = emptyMap()
         previewProgress = 0f
         previewElapsedSec = 0
@@ -253,8 +268,20 @@ fun RecordingsSheet(
                                 color = Color(0xFFB5BDC9),
                             )
                         }
-                        TextButton(onClick = { previewRecording = null }) {
-                            Text("Stop", color = Color(0xFFFF8F8F))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (canSendToPiano) {
+                                FilterChip(
+                                    selected = sendPreviewToPiano,
+                                    onClick = { sendPreviewToPiano = !sendPreviewToPiano },
+                                    label = { Text(if (sendPreviewToPiano) "FP-10" else "Tablet") },
+                                )
+                            }
+                            TextButton(onClick = { previewRecording = null }) {
+                                Text("Stop", color = Color(0xFFFF8F8F))
+                            }
                         }
                     }
                     LinearProgressIndicator(

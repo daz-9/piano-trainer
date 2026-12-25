@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiInputPort
 import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
@@ -66,6 +67,9 @@ class MidiConnectionManager(context: Context) {
     private val _connectedDevice = MutableStateFlow<MidiDeviceDescriptor?>(null)
     val connectedDevice: StateFlow<MidiDeviceDescriptor?> = _connectedDevice.asStateFlow()
 
+    private val _canSendMidi = MutableStateFlow(false)
+    val canSendMidi: StateFlow<Boolean> = _canSendMidi.asStateFlow()
+
     private val _activeNotes = MutableStateFlow<Map<Int, Int>>(emptyMap())
     val activeNotes: StateFlow<Map<Int, Int>> = _activeNotes.asStateFlow()
 
@@ -84,6 +88,7 @@ class MidiConnectionManager(context: Context) {
     private val bleDevicesByAddress = LinkedHashMap<String, BluetoothDevice>()
     private var activeMidiDevice: MidiDevice? = null
     private var activeOutputPort: MidiOutputPort? = null
+    private var activeInputPort: MidiInputPort? = null
     private var activeDeviceInfoId: Int? = null
     private var lastBleAddress: String? = null
     private var userRequestedDisconnect = false
@@ -398,6 +403,12 @@ class MidiConnectionManager(context: Context) {
         port.connect(midiReceiver)
         activeMidiDevice = midiDevice
         activeOutputPort = port
+        activeInputPort = if (midiDevice.info.inputPortCount > 0) {
+            runCatching { midiDevice.openInputPort(0) }.getOrNull()
+        } else {
+            null
+        }
+        _canSendMidi.value = activeInputPort != null
         activeDeviceInfoId = midiDevice.info.id
 
         val descriptor = MidiDeviceDescriptor(
@@ -422,6 +433,36 @@ class MidiConnectionManager(context: Context) {
         _discoveredBleDevices.update { list -> list.map { it.copy(isConnected = false) } }
     }
 
+    fun sendNoteOn(pitch: Int, velocity: Int = 88, channel: Int = 0): Boolean {
+        val port = activeInputPort ?: return false
+        val bytes = byteArrayOf(
+            (0x90 or (channel and 0x0F)).toByte(),
+            pitch.coerceIn(0, 127).toByte(),
+            velocity.coerceIn(1, 127).toByte(),
+        )
+        return runCatching { port.send(bytes, 0, bytes.size); true }.getOrDefault(false)
+    }
+
+    fun sendNoteOff(pitch: Int, channel: Int = 0): Boolean {
+        val port = activeInputPort ?: return false
+        val bytes = byteArrayOf(
+            (0x80 or (channel and 0x0F)).toByte(),
+            pitch.coerceIn(0, 127).toByte(),
+            0,
+        )
+        return runCatching { port.send(bytes, 0, bytes.size); true }.getOrDefault(false)
+    }
+
+    fun sendAllNotesOff(channel: Int = 0) {
+        val port = activeInputPort ?: return
+        val status = (0xB0 or (channel and 0x0F)).toByte()
+        // CC 123 (All Notes Off) + CC 64=0 (Sustain Off) so no notes hang on the FP-10.
+        runCatching {
+            port.send(byteArrayOf(status, 123, 0), 0, 3)
+            port.send(byteArrayOf(status, 64, 0), 0, 3)
+        }
+    }
+
     fun clearRawLog() {
         _recentRawLog.value = emptyList()
     }
@@ -429,10 +470,13 @@ class MidiConnectionManager(context: Context) {
     private fun closeActiveDevice() {
         runCatching { activeOutputPort?.disconnect(midiReceiver) }
         runCatching { activeOutputPort?.close() }
+        runCatching { activeInputPort?.close() }
         runCatching { activeMidiDevice?.close() }
         activeOutputPort = null
+        activeInputPort = null
         activeMidiDevice = null
         activeDeviceInfoId = null
+        _canSendMidi.value = false
         parser.reset()
         _connectedDevice.value = null
         _activeNotes.value = emptyMap()

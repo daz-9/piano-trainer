@@ -82,6 +82,7 @@ fun PracticeScreen(
     onOpenMidiSheet: () -> Unit,
 ) {
     val connectedDevice by midiManager.connectedDevice.collectAsState()
+    val canSendMidi by midiManager.canSendMidi.collectAsState()
     val activeNotes by midiManager.activeNotes.collectAsState()
     val sustainPedal by midiManager.sustainPedal.collectAsState()
 
@@ -94,6 +95,7 @@ fun PracticeScreen(
     var tempoMode by remember(scoreId) { mutableStateOf(false) }
     var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
     var synthAudioEnabled by remember(scoreId) { mutableStateOf(false) }
+    var sendToPiano by remember(scoreId) { mutableStateOf(false) }
     val synth = remember { SimplePianoSynth() }
 
     DisposableEffect(Unit) {
@@ -249,14 +251,17 @@ fun PracticeScreen(
     }
 
     // Optional tempo-guided visual + audio playhead (scaled by tempoPercent, honoring A–B loops).
-    LaunchedEffect(engine, tempoMode, isTempoPlaying, tempoPercent, synthAudioEnabled) {
+    LaunchedEffect(engine, tempoMode, isTempoPlaying, tempoPercent, synthAudioEnabled, sendToPiano, canSendMidi) {
         if (!tempoMode || !isTempoPlaying) {
             synth.allNotesOff()
+            if (canSendMidi) midiManager.sendAllNotesOff()
             return@LaunchedEffect
         }
         val steps = engine.steps()
         if (steps.isEmpty()) return@LaunchedEffect
-        if (synthAudioEnabled) synth.start()
+        val usePianoOut = synthAudioEnabled && sendToPiano && canSendMidi
+        val useTabletSynth = synthAudioEnabled && !usePianoOut
+        if (useTabletSynth) synth.start()
         var soundingPitches = emptySet<Int>()
         try {
             while (tempoMode && isTempoPlaying) {
@@ -264,9 +269,12 @@ fun PracticeScreen(
                 val curStep = steps.getOrNull(idx) ?: break
                 val nextStep = steps.getOrNull(idx + 1)
                 if (synthAudioEnabled) {
-                    for (p in soundingPitches) synth.noteOff(p)
-                    for (n in curStep.notes) {
-                        synth.noteOn(n.event.pitch, n.event.velocity)
+                    if (usePianoOut) {
+                        for (p in soundingPitches) midiManager.sendNoteOff(p)
+                        for (n in curStep.notes) midiManager.sendNoteOn(n.event.pitch, n.event.velocity)
+                    } else {
+                        for (p in soundingPitches) synth.noteOff(p)
+                        for (n in curStep.notes) synth.noteOn(n.event.pitch, n.event.velocity)
                     }
                     soundingPitches = curStep.pitches
                 }
@@ -292,6 +300,7 @@ fun PracticeScreen(
             }
         } finally {
             synth.allNotesOff()
+            if (usePianoOut) midiManager.sendAllNotesOff()
         }
     }
 
@@ -489,6 +498,13 @@ fun PracticeScreen(
                         onClick = { synthAudioEnabled = !synthAudioEnabled },
                         label = { Text(if (synthAudioEnabled) "Sound On" else "Sound Off") },
                     )
+                    if (synthAudioEnabled && canSendMidi) {
+                        FilterChip(
+                            selected = sendToPiano,
+                            onClick = { sendToPiano = !sendToPiano },
+                            label = { Text(if (sendToPiano) "Out: FP-10" else "Out: Tablet") },
+                        )
+                    }
                     // Quiet visual metronome beat pulse
                     Box(
                         modifier = Modifier
@@ -750,6 +766,10 @@ fun PracticeScreen(
             recordings = recordings,
             statusMessage = recordingStatus,
             onLoadBytes = { rec -> recordingRepository.loadRecordingBytes(rec.id) },
+            canSendToPiano = canSendMidi,
+            onSendNoteOn = { pitch, vel -> midiManager.sendNoteOn(pitch, vel) },
+            onSendNoteOff = { pitch -> midiManager.sendNoteOff(pitch) },
+            onSendAllNotesOff = { midiManager.sendAllNotesOff() },
             onRename = { rec, newName ->
                 coroutineScope.launch {
                     val res = withContext(Dispatchers.IO) { recordingRepository.renameRecording(rec.id, newName) }

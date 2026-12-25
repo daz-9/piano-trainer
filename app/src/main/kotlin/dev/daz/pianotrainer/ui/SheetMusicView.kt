@@ -102,6 +102,7 @@ private data class StemAnchor(
     val beatBucket: Int,
     val duration: NoteVisualDuration,
     val color: Color,
+    val triplet: Boolean = false,
 )
 
 /**
@@ -686,7 +687,7 @@ private fun GrandStaffSystemRow(
                         val stemX = if (stemUp) x + noteRx - 1.2f else x - noteRx + 1.2f
                         val isShort = shape.duration == NoteVisualDuration.EIGHTH || shape.duration == NoteVisualDuration.SIXTEENTH
                         if (isShort) {
-                            val anchor = StemAnchor(stepPos, note.clef, x, stemX, y, stemUp, beatBucket, shape.duration, color)
+                            val anchor = StemAnchor(stepPos, note.clef, x, stemX, y, stemUp, beatBucket, shape.duration, color, shape.triplet)
                             shortNotesByClef.getOrPut(note.clef) { mutableListOf() }.add(anchor)
                         } else {
                             val stemEndY = if (stemUp) y - stemHeight else y + stemHeight
@@ -821,6 +822,17 @@ private fun GrandStaffSystemRow(
                     }
                     // Primary beam
                     drawLine(beamColor, Offset(first.stemX, beamYAt(first.stemX)), Offset(last.stemX, beamYAt(last.stemX)), strokeWidth = beamThickness)
+
+                    // Triplet numeral "3" centered outside the beam when notes are triplets.
+                    if (sorted.size == 3 && sorted.any { it.triplet }) {
+                        val midBeamX = (first.stemX + last.stemX) / 2f
+                        val midBeamY = beamYAt(midBeamX) + if (groupUp) -staffSpacing * 0.55f else staffSpacing * 1.15f
+                        labelPaint.textSize = (staffSpacing * 1.05f).coerceIn(13f, 18f)
+                        val oldAlign = labelPaint.textAlign
+                        labelPaint.textAlign = Paint.Align.CENTER
+                        drawContext.canvas.nativeCanvas.drawText("3", midBeamX, midBeamY, labelPaint)
+                        labelPaint.textAlign = oldAlign
+                    }
 
                     // Secondary beam segments for sixteenth notes
                     val secOffset = if (groupUp) beamThickness * 1.65f else -beamThickness * 1.65f

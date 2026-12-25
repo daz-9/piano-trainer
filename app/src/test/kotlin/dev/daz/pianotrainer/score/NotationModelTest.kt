@@ -86,6 +86,8 @@ class NotationModelTest {
         assertEquals(NoteVisualShape(NoteVisualDuration.QUARTER, true), NoteDurationClassifier.classify(720, tpq))
         assertEquals(NoteVisualShape(NoteVisualDuration.QUARTER, false), NoteDurationClassifier.classify(480, tpq))
         assertEquals(NoteVisualShape(NoteVisualDuration.EIGHTH, false), NoteDurationClassifier.classify(240, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.EIGHTH, false, triplet = true), NoteDurationClassifier.classify(160, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.QUARTER, false, triplet = true), NoteDurationClassifier.classify(320, tpq))
         assertEquals(NoteVisualShape(NoteVisualDuration.SIXTEENTH, false), NoteDurationClassifier.classify(120, tpq))
     }
 
