@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.audio.PianoVoice
 import dev.daz.pianotrainer.audio.SimplePianoSynth
 import dev.daz.pianotrainer.midi.MidiConstants
 import dev.daz.pianotrainer.midi.StoredRecording
@@ -118,6 +119,8 @@ fun RecordingsSheet(
     onSendNoteOn: (pitch: Int, velocity: Int) -> Unit = { _, _ -> },
     onSendNoteOff: (pitch: Int) -> Unit = {},
     onSendAllNotesOff: () -> Unit = {},
+    initialVoice: PianoVoice = PianoVoice.GRAND,
+    onVoiceChange: (PianoVoice) -> Unit = {},
     onRename: (recording: StoredRecording, newName: String) -> Unit,
     onExport: (recording: StoredRecording, destinationUri: android.net.Uri) -> Unit,
     onDelete: (StoredRecording) -> Unit,
@@ -131,7 +134,11 @@ fun RecordingsSheet(
     var previewProgress by remember { mutableStateOf(0f) }
     var previewElapsedSec by remember { mutableStateOf(0) }
     var sendPreviewToPiano by remember { mutableStateOf(false) }
-    val synth = remember { SimplePianoSynth() }
+    var voice by remember(initialVoice) { mutableStateOf(initialVoice) }
+    val synth = remember { SimplePianoSynth(initialVoice = voice) }
+    LaunchedEffect(voice) {
+        synth.voice = voice
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -272,6 +279,17 @@ fun RecordingsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            if (!(sendPreviewToPiano && canSendToPiano)) {
+                                FilterChip(
+                                    selected = voice == PianoVoice.GRAND,
+                                    onClick = {
+                                        val next = if (voice == PianoVoice.GRAND) PianoVoice.FELT else PianoVoice.GRAND
+                                        voice = next
+                                        onVoiceChange(next)
+                                    },
+                                    label = { Text(if (voice == PianoVoice.GRAND) "Grand" else "Felt") },
+                                )
+                            }
                             if (canSendToPiano) {
                                 FilterChip(
                                     selected = sendPreviewToPiano,

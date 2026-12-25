@@ -55,6 +55,24 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putBoolean("global:simple_mode", enabled).apply()
     }
 
+    fun loadPianoVoice(): String = prefs.getString("global:piano_voice", "GRAND") ?: "GRAND"
+
+    fun savePianoVoice(voiceName: String) {
+        prefs.edit().putString("global:piano_voice", voiceName).apply()
+    }
+
+    fun loadTitleOverride(scoreId: String): String? =
+        prefs.getString("title:$scoreId", null)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun saveTitleOverride(scoreId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) {
+            prefs.edit().remove("title:$scoreId").apply()
+        } else {
+            prefs.edit().putString("title:$scoreId", clean).apply()
+        }
+    }
+
     /**
      * Loads user-edited fingering overrides keyed by "trackIndex:startTick:pitch".
      */

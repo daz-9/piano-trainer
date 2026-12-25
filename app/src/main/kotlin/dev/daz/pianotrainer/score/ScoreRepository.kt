@@ -25,9 +25,11 @@ data class StoredScoreEntry(
 class ScoreRepository(context: Context) {
     private val appContext = context.applicationContext
     private val scoresDir = File(appContext.filesDir, "scores").apply { mkdirs() }
+    private val prefs = ScorePrefsRepository(appContext)
 
     fun listScores(): List<StoredScoreEntry> {
-        val sample = SampleScoreFactory.buildOdeToJoy().toEntry(
+        val sampleBase = SampleScoreFactory.buildOdeToJoy()
+        val sample = sampleBase.copy(title = prefs.loadTitleOverride(SAMPLE_ID) ?: sampleBase.title).toEntry(
             id = SAMPLE_ID,
             fileName = "built-in",
             isSample = true,
@@ -40,7 +42,8 @@ class ScoreRepository(context: Context) {
                 runCatching {
                     val fallback = file.nameWithoutExtension.substringAfter('_', file.nameWithoutExtension)
                     val score = parseFile(file, fallback)
-                    score.toEntry(
+                    val displayTitle = prefs.loadTitleOverride(file.name) ?: score.title
+                    score.copy(title = displayTitle).toEntry(
                         id = file.name,
                         fileName = file.name,
                         isSample = false,
@@ -71,10 +74,19 @@ class ScoreRepository(context: Context) {
     }
 
     fun loadScore(id: String): Score {
-        if (id == SAMPLE_ID) return SampleScoreFactory.buildOdeToJoy()
-        val file = File(scoresDir, id)
-        val fallback = file.nameWithoutExtension.substringAfter('_', file.nameWithoutExtension)
-        return parseFile(file, fallback)
+        val base = if (id == SAMPLE_ID) {
+            SampleScoreFactory.buildOdeToJoy()
+        } else {
+            val file = File(scoresDir, id)
+            val fallback = file.nameWithoutExtension.substringAfter('_', file.nameWithoutExtension)
+            parseFile(file, fallback)
+        }
+        val override = prefs.loadTitleOverride(id)
+        return if (override != null) base.copy(title = override) else base
+    }
+
+    fun renameScore(id: String, newTitle: String) {
+        prefs.saveTitleOverride(id, newTitle)
     }
 
     private fun parseFile(file: File, fallbackTitle: String): Score =

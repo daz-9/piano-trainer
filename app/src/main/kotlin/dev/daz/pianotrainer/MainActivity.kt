@@ -172,6 +172,16 @@ class MainActivity : ComponentActivity() {
                         score = scoreObj,
                         initialPrefs = initialPrefs,
                         onSavePrefs = { prefsRepository.save(scoreId, it) },
+                        onRenameScore = { newTitle ->
+                            val clean = newTitle.trim()
+                            if (clean.isNotEmpty()) {
+                                scoreRepository.renameScore(scoreId, clean)
+                                activeScore = scoreId to scoreObj.copy(title = clean)
+                                scope.launch {
+                                    scores = withContext(Dispatchers.IO) { scoreRepository.listScores() }
+                                }
+                            }
+                        },
                         midiManager = midiManager,
                         onBackToLibrary = { activeScore = null },
                         onOpenMidiSheet = { showMidiSheet = true },

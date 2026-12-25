@@ -3,6 +3,7 @@ package dev.daz.pianotrainer.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.audio.PianoVoice
 import dev.daz.pianotrainer.audio.SimplePianoSynth
 import dev.daz.pianotrainer.midi.FinishedRecording
 import dev.daz.pianotrainer.midi.MidiConnectionManager
@@ -79,6 +82,7 @@ fun PracticeScreen(
     score: Score,
     initialPrefs: SavedScorePrefs,
     onSavePrefs: (SavedScorePrefs) -> Unit,
+    onRenameScore: (String) -> Unit = {},
     midiManager: MidiConnectionManager,
     onBackToLibrary: () -> Unit,
     onOpenMidiSheet: () -> Unit,
@@ -99,7 +103,16 @@ fun PracticeScreen(
     var synthAudioEnabled by remember(scoreId) { mutableStateOf(false) }
     var sendToPiano by remember(scoreId) { mutableStateOf(false) }
     var metronomeClickEnabled by remember(scoreId) { mutableStateOf(false) }
-    val synth = remember { SimplePianoSynth() }
+    var showRenameDialog by remember(scoreId) { mutableStateOf(false) }
+    var pianoVoice by remember {
+        mutableStateOf(
+            runCatching { PianoVoice.valueOf(globalPrefs.loadPianoVoice()) }.getOrDefault(PianoVoice.GRAND),
+        )
+    }
+    val synth = remember { SimplePianoSynth(initialVoice = pianoVoice) }
+    LaunchedEffect(pianoVoice) {
+        synth.voice = pianoVoice
+    }
     val rhythmTracker = remember(scoreId) { RhythmTracker() }
     var rhythmSummary by remember(scoreId) { mutableStateOf(RhythmSummary()) }
     var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
@@ -363,9 +376,14 @@ fun PracticeScreen(
                     TextButton(onClick = onBackToLibrary) {
                         Text("← Scores", color = Color(0xFF8CC0FF))
                     }
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showRenameDialog = true }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
                         Text(
-                            text = score.title,
+                            text = "${score.title} ✎",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFF0F2F5),
@@ -463,6 +481,24 @@ fun PracticeScreen(
                             Text("▶")
                         }
                         FilterChip(
+                            selected = isTempoPlaying,
+                            onClick = {
+                                if (isTempoPlaying) {
+                                    isTempoPlaying = false
+                                } else {
+                                    tempoMode = true
+                                    synthAudioEnabled = true
+                                    isTempoPlaying = true
+                                }
+                            },
+                            label = {
+                                Text(
+                                    if (isTempoPlaying) "■ Stop" else "Play",
+                                    color = if (isTempoPlaying) Color(0xFFFF8F8F) else Color(0xFF7CD49B),
+                                )
+                            },
+                        )
+                        FilterChip(
                             selected = isRecording,
                             onClick = {
                                 if (isRecording) {
@@ -518,6 +554,17 @@ fun PracticeScreen(
                         onClick = { synthAudioEnabled = !synthAudioEnabled },
                         label = { Text(if (synthAudioEnabled) "Sound On" else "Sound Off") },
                     )
+                    if (synthAudioEnabled && !(sendToPiano && canSendMidi)) {
+                        FilterChip(
+                            selected = pianoVoice == PianoVoice.GRAND,
+                            onClick = {
+                                val next = if (pianoVoice == PianoVoice.GRAND) PianoVoice.FELT else PianoVoice.GRAND
+                                pianoVoice = next
+                                globalPrefs.savePianoVoice(next.name)
+                            },
+                            label = { Text(if (pianoVoice == PianoVoice.GRAND) "Grand" else "Felt") },
+                        )
+                    }
                     FilterChip(
                         selected = metronomeClickEnabled,
                         onClick = { metronomeClickEnabled = !metronomeClickEnabled },
@@ -803,6 +850,11 @@ fun PracticeScreen(
             onSendNoteOn = { pitch, vel -> midiManager.sendNoteOn(pitch, vel) },
             onSendNoteOff = { pitch -> midiManager.sendNoteOff(pitch) },
             onSendAllNotesOff = { midiManager.sendAllNotesOff() },
+            initialVoice = pianoVoice,
+            onVoiceChange = { next ->
+                pianoVoice = next
+                globalPrefs.savePianoVoice(next.name)
+            },
             onRename = { rec, newName ->
                 coroutineScope.launch {
                     val res = withContext(Dispatchers.IO) { recordingRepository.renameRecording(rec.id, newName) }
@@ -880,6 +932,47 @@ fun PracticeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingFingeringNote = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showRenameDialog) {
+        var editedTitle by remember(scoreId, score.title) { mutableStateOf(score.title) }
+        val trimmed = editedTitle.trim()
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = Color(0xFF1A1F28),
+            titleContentColor = Color(0xFFF3F5F8),
+            textContentColor = Color(0xFFD6DAE2),
+            title = { Text("Rename Score") },
+            text = {
+                OutlinedTextField(
+                    value = editedTitle,
+                    onValueChange = { editedTitle = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRenameScore(trimmed)
+                        showRenameDialog = false
+                    },
+                    enabled = trimmed.isNotEmpty() && trimmed != score.title,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF5BA4FC),
+                        contentColor = Color(0xFF07111C),
+                    ),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
                     Text("Cancel")
                 }
             },

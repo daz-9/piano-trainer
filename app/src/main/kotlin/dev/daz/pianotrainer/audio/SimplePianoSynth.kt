@@ -11,13 +11,24 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Pure-Kotlin polyphonic felt/electric-piano synthesis core (no Android dependencies),
+ * Selectable synthesis timbre for the built-in offline piano player.
+ */
+enum class PianoVoice {
+    FELT,
+    GRAND,
+}
+
+/**
+ * Pure-Kotlin polyphonic piano synthesis core (no Android dependencies),
  * decoupled from AudioTrack so it can be unit-tested directly on the JVM.
  */
 class PianoSynthCore(
     val sampleRate: Int = 44100,
     val maxVoices: Int = 24,
+    voice: PianoVoice = PianoVoice.GRAND,
 ) {
+    @Volatile
+    var voice: PianoVoice = voice
     private class Voice(
         val pitch: Int,
         val freqHz: Double,
@@ -42,7 +53,8 @@ class PianoSynthCore(
         val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(1.35)
         val freqHz = midiToHz(clampedPitch)
         // High notes decay faster, bass notes ring warmer and longer (natural piano curve).
-        val decaySeconds = (2.8 * (0.52).pow((clampedPitch - 21) / 48.0)).coerceIn(0.45, 3.2)
+        val baseDecay = if (voice == PianoVoice.GRAND) 3.6 else 2.8
+        val decaySeconds = (baseDecay * (0.54).pow((clampedPitch - 21) / 48.0)).coerceIn(0.45, 4.2)
         val decayRate = 4.5 / (decaySeconds * sampleRate)
 
         synchronized(lock) {
@@ -124,16 +136,37 @@ class PianoSynthCore(
                     }
 
                     val p = v.phase
-                    // Warm felt/electric-piano additive blend (harmonics fade faster than fundamental).
-                    val hDecay = exp(-v.ageSamples * v.decayRate * 1.45)
-                    var s = sin(p) * 1.00
-                    s += sin(p * 2.0) * (0.34 * hDecay)
-                    s += sin(p * 3.0) * (0.14 * hDecay * hDecay)
-                    s += sin(p * 4.0) * (0.05 * hDecay * hDecay)
-                    // Subtle soft hammer transient on the first ~10ms.
-                    if (v.ageSamples < sampleRate / 90) {
-                        val tDecay = exp(-v.ageSamples / (sampleRate * 0.0025))
-                        s += sin(p * 5.0) * 0.12 * tDecay
+                    val currentVoice = voice
+                    var s = if (currentVoice == PianoVoice.GRAND) {
+                        // Brighter concert-grand-inspired timbre: richer upper partials + subtle unison string detune.
+                        val hDecay = exp(-v.ageSamples * v.decayRate * 1.12)
+                        val hDecayFast = exp(-v.ageSamples * v.decayRate * 2.15)
+                        val detune = 0.0016 * v.phase
+                        var g = (sin(p) * 0.56 + sin(p + detune) * 0.44)
+                        g += sin(p * 2.0) * (0.48 * hDecay)
+                        g += sin(p * 3.0) * (0.28 * hDecay * hDecay)
+                        g += sin(p * 4.0) * (0.16 * hDecayFast)
+                        g += sin(p * 5.0) * (0.09 * hDecayFast)
+                        g += sin(p * 6.0) * (0.05 * hDecayFast)
+                        // Crisper felt-hammer strike transient on the first ~14ms.
+                        if (v.ageSamples < sampleRate / 70) {
+                            val tDecay = exp(-v.ageSamples / (sampleRate * 0.0032))
+                            g += sin(p * 7.0) * 0.20 * tDecay
+                        }
+                        g * 0.86
+                    } else {
+                        // Warm felt/electric-piano additive blend (harmonics fade faster than fundamental).
+                        val hDecay = exp(-v.ageSamples * v.decayRate * 1.45)
+                        var f = sin(p) * 1.00
+                        f += sin(p * 2.0) * (0.34 * hDecay)
+                        f += sin(p * 3.0) * (0.14 * hDecay * hDecay)
+                        f += sin(p * 4.0) * (0.05 * hDecay * hDecay)
+                        // Subtle soft hammer transient on the first ~10ms.
+                        if (v.ageSamples < sampleRate / 90) {
+                            val tDecay = exp(-v.ageSamples / (sampleRate * 0.0025))
+                            f += sin(p * 5.0) * 0.12 * tDecay
+                        }
+                        f
                     }
 
                     sum += s * env * v.velocityGain
@@ -178,8 +211,15 @@ class PianoSynthCore(
  */
 class SimplePianoSynth(
     sampleRate: Int = 44100,
+    initialVoice: PianoVoice = PianoVoice.GRAND,
 ) {
-    private val core = PianoSynthCore(sampleRate = sampleRate)
+    private val core = PianoSynthCore(sampleRate = sampleRate, voice = initialVoice)
+
+    var voice: PianoVoice
+        get() = core.voice
+        set(value) {
+            core.voice = value
+        }
     private val running = AtomicBoolean(false)
     private var worker: Thread? = null
     private var audioTrack: AudioTrack? = null

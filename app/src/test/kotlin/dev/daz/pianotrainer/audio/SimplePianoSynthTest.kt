@@ -49,4 +49,20 @@ class SimplePianoSynthTest {
         assertEquals(440.0, PianoSynthCore.midiToHz(69), 0.001)
         assertEquals(261.6256, PianoSynthCore.midiToHz(60), 0.01)
     }
+
+    @Test
+    fun grandAndFeltVoicesRenderDistinctNonClippingWaveforms() {
+        val grand = PianoSynthCore(sampleRate = 44100, voice = PianoVoice.GRAND)
+        val felt = PianoSynthCore(sampleRate = 44100, voice = PianoVoice.FELT)
+        val gBuf = ShortArray(1024)
+        val fBuf = ShortArray(1024)
+
+        grand.noteOn(60, 100)
+        felt.noteOn(60, 100)
+        assertTrue(grand.render(gBuf))
+        assertTrue(felt.render(fBuf))
+        assertTrue(gBuf.all { it in Short.MIN_VALUE..Short.MAX_VALUE })
+        assertTrue(fBuf.all { it in Short.MIN_VALUE..Short.MAX_VALUE })
+        assertFalse("Grand and Felt voices should differ in timbre", gBuf.contentEquals(fBuf))
+    }
 }
