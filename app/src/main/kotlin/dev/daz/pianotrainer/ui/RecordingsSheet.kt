@@ -120,7 +120,7 @@ fun RecordingsSheet(
     var pendingExport by remember { mutableStateOf<StoredRecording?>(null) }
     var renamingRecording by remember { mutableStateOf<StoredRecording?>(null) }
     var previewRecording by remember { mutableStateOf<StoredRecording?>(null) }
-    var previewActiveNotes by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var previewActiveNotes by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var previewProgress by remember { mutableStateOf(0f) }
     var previewElapsedSec by remember { mutableStateOf(0) }
 
@@ -128,7 +128,7 @@ fun RecordingsSheet(
     LaunchedEffect(previewRecording) {
         val rec = previewRecording
         if (rec == null) {
-            previewActiveNotes = emptySet()
+            previewActiveNotes = emptyMap()
             previewProgress = 0f
             previewElapsedSec = 0
             return@LaunchedEffect
@@ -149,14 +149,13 @@ fun RecordingsSheet(
             if (elapsedMs > totalMs + 150.0) break
             val held = allNotes
                 .filter { elapsedMs >= it.startMs && elapsedMs < it.endMs }
-                .map { it.pitch }
-                .toSet()
+                .associate { it.pitch to it.velocity }
             previewActiveNotes = held
             previewProgress = (elapsedMs / totalMs).toFloat().coerceIn(0f, 1f)
             previewElapsedSec = (elapsedMs / 1000.0).toInt()
             delay(33L)
         }
-        previewActiveNotes = emptySet()
+        previewActiveNotes = emptyMap()
         previewProgress = 0f
         previewElapsedSec = 0
         if (previewRecording?.id == rec.id) previewRecording = null
@@ -225,7 +224,7 @@ fun RecordingsSheet(
                             val heldText = if (previewActiveNotes.isEmpty()) {
                                 "—"
                             } else {
-                                previewActiveNotes.sorted().joinToString(" ") { MidiConstants.noteName(it) }
+                                previewActiveNotes.keys.sorted().joinToString(" ") { MidiConstants.noteName(it) }
                             }
                             Text(
                                 text = "${formatDuration(previewElapsedSec)} / ${formatDuration(activeRec.durationSec)} · $heldText",
