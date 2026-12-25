@@ -61,6 +61,8 @@ import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
 import dev.daz.pianotrainer.score.PracticeHistoryRepository
 import dev.daz.pianotrainer.score.PracticeInsightsTracker
+import dev.daz.pianotrainer.score.RhythmSummary
+import dev.daz.pianotrainer.score.RhythmTracker
 import dev.daz.pianotrainer.score.SavedScorePrefs
 import dev.daz.pianotrainer.score.Score
 import dev.daz.pianotrainer.score.ScorePrefsRepository
@@ -96,7 +98,11 @@ fun PracticeScreen(
     var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
     var synthAudioEnabled by remember(scoreId) { mutableStateOf(false) }
     var sendToPiano by remember(scoreId) { mutableStateOf(false) }
+    var metronomeClickEnabled by remember(scoreId) { mutableStateOf(false) }
     val synth = remember { SimplePianoSynth() }
+    val rhythmTracker = remember(scoreId) { RhythmTracker() }
+    var rhythmSummary by remember(scoreId) { mutableStateOf(RhythmSummary()) }
+    var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
 
     DisposableEffect(Unit) {
         onDispose { synth.release() }
@@ -123,15 +129,21 @@ fun PracticeScreen(
     val insightsTracker = remember(scoreId, historyRepository) { historyRepository.loadTracker(scoreId) }
     var insightsVersion by remember(scoreId) { mutableStateOf(0) }
 
-    // Quiet visual metronome pulse synchronized to the active Tempo Mode BPM.
-    LaunchedEffect(tempoMode, isTempoPlaying, tempoPercent, score.initialBpm) {
+    // Quiet visual metronome pulse (+ optional click sound) synchronized to the active Tempo Mode BPM.
+    LaunchedEffect(tempoMode, isTempoPlaying, tempoPercent, score.initialBpm, metronomeClickEnabled) {
         if (!tempoMode || !isTempoPlaying) {
             beatPulseOn = false
             return@LaunchedEffect
         }
         val effectiveBpm = (score.initialBpm * tempoPercent / 100.0).coerceIn(20.0, 260.0)
         val beatMs = (60_000.0 / effectiveBpm).toLong().coerceAtLeast(200L)
+        val beatsPerBar = score.initialTimeSignature.numerator.coerceAtLeast(1)
+        var beatIndex = 0
         while (tempoMode && isTempoPlaying) {
+            if (metronomeClickEnabled) {
+                synth.playClick(accent = (beatIndex % beatsPerBar == 0))
+            }
+            beatIndex++
             beatPulseOn = true
             delay(110L)
             beatPulseOn = false
@@ -217,6 +229,11 @@ fun PracticeScreen(
             }
 
             if (event is MidiEvent.NoteOn) {
+                if (tempoMode && isTempoPlaying && expectedStepAtMs > 0L && event.note in before.expectedPitches) {
+                    if (rhythmTracker.recordHit(System.currentTimeMillis(), expectedStepAtMs)) {
+                        rhythmSummary = rhythmTracker.summary()
+                    }
+                }
                 val advanced = after.stepIndex != before.stepIndex || (after.isComplete && !before.isComplete)
                 if (advanced) {
                     val elapsed = (System.currentTimeMillis() - stepShownAtMs).coerceAtLeast(0L)
@@ -259,6 +276,8 @@ fun PracticeScreen(
         }
         val steps = engine.steps()
         if (steps.isEmpty()) return@LaunchedEffect
+        rhythmTracker.reset()
+        rhythmSummary = RhythmSummary()
         val usePianoOut = synthAudioEnabled && sendToPiano && canSendMidi
         val useTabletSynth = synthAudioEnabled && !usePianoOut
         if (useTabletSynth) synth.start()
@@ -268,6 +287,7 @@ fun PracticeScreen(
                 val idx = engine.snapshot().stepIndex
                 val curStep = steps.getOrNull(idx) ?: break
                 val nextStep = steps.getOrNull(idx + 1)
+                expectedStepAtMs = System.currentTimeMillis()
                 if (synthAudioEnabled) {
                     if (usePianoOut) {
                         for (p in soundingPitches) midiManager.sendNoteOff(p)
@@ -498,6 +518,11 @@ fun PracticeScreen(
                         onClick = { synthAudioEnabled = !synthAudioEnabled },
                         label = { Text(if (synthAudioEnabled) "Sound On" else "Sound Off") },
                     )
+                    FilterChip(
+                        selected = metronomeClickEnabled,
+                        onClick = { metronomeClickEnabled = !metronomeClickEnabled },
+                        label = { Text("Click") },
+                    )
                     if (synthAudioEnabled && canSendMidi) {
                         FilterChip(
                             selected = sendToPiano,
@@ -517,6 +542,14 @@ fun PracticeScreen(
                         style = MaterialTheme.typography.labelLarge,
                         color = Color(0xFFD6DAE2),
                     )
+                    if (rhythmSummary.sampleCount > 0) {
+                        Text(
+                            text = rhythmSummary.formatCompact(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF8CC0FF),
+                        )
+                    }
                     Slider(
                         value = tempoPercent.toFloat(),
                         onValueChange = { tempoPercent = ((it.toInt() / 5) * 5).coerceIn(25, 120) },

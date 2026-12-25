@@ -261,6 +261,51 @@ class SimplePianoSynth(
         core.allNotesOff()
     }
 
+    /**
+     * Plays a short crisp woodblock metronome click (~18ms) on a background AudioTrack write.
+     */
+    fun playClick(accent: Boolean = false) {
+        Thread({
+            val sr = 44100
+            val len = (sr * 0.022).toInt()
+            val freq = if (accent) 1280.0 else 920.0
+            val pcm = ShortArray(len) { i ->
+                val env = exp(-i / (sr * 0.005))
+                val sample = sin(2.0 * PI * freq * i / sr) * env * if (accent) 0.52 else 0.34
+                (sample * Short.MAX_VALUE).toInt().toShort()
+            }
+            val track = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sr)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(pcm.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+            }.getOrNull() ?: return@Thread
+            runCatching {
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                Thread.sleep(32L)
+                track.stop()
+            }
+            runCatching { track.release() }
+        }, "MetronomeClick").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     fun release() {
         if (!running.compareAndSet(true, false)) {
             core.clear()
