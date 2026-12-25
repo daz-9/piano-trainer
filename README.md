@@ -16,3 +16,8 @@ A non-gamified, Kotlin-first Android piano learning app focused on **Bluetooth L
 See [AGENTS.md](AGENTS.md) for architecture, device facts, Roland FP-10 BLE-MIDI notes, and engineering rules.
 See [docs/roadmap.md](docs/roadmap.md) for the full implemented feature list and remaining roadmap.
 See [docs/file-formats.md](docs/file-formats.md) for supported MIDI and MusicXML formats.
+
+## License
+- App source code: **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
+- Bundled `Bravura.otf` music font: **SIL Open Font License 1.1** (Copyright © Steinberg Media Technologies GmbH) — see [OFL.txt](app/src/main/assets/fonts/OFL.txt).
+- Key dependencies: `dev.atsushieno:ktmidi` (MIT), AndroidX / Jetpack Compose / Material 3 / Kotlin Coroutines (Apache 2.0).
