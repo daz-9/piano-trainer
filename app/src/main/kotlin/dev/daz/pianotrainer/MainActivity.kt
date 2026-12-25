@@ -196,7 +196,6 @@ class MainActivity : ComponentActivity() {
                         midiManager = midiManager,
                         onBackToLibrary = { activeScore = null },
                         onOpenMidiSheet = { showMidiSheet = true },
-                        onOpenThemeSheet = { showThemeSheet = true },
                     )
                 }
 
