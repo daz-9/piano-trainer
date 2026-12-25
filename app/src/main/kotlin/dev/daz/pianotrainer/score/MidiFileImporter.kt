@@ -61,7 +61,7 @@ object MidiFileImporter {
                 if (absoluteTick > maxTick) maxTick = absoluteTick
 
                 val msg = midiEvent.message
-                val status = msg.statusCode.toInt() and 0xFF
+                val status = msg.statusByte.toInt() and 0xFF
                 val type = status and 0xF0
                 val channel = status and 0x0F
 
