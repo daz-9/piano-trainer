@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.audio.SimplePianoSynth
 import dev.daz.pianotrainer.midi.MidiConstants
 import dev.daz.pianotrainer.midi.StoredRecording
 import dev.daz.pianotrainer.score.MidiFileImporter
@@ -123,11 +125,17 @@ fun RecordingsSheet(
     var previewActiveNotes by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var previewProgress by remember { mutableStateOf(0f) }
     var previewElapsedSec by remember { mutableStateOf(0) }
+    val synth = remember { SimplePianoSynth() }
 
-    // Visual MIDI Take preview loop highlighting recorded notes on the 88-key keyboard.
+    DisposableEffect(Unit) {
+        onDispose { synth.release() }
+    }
+
+    // Visual + audio MIDI Take preview loop highlighting recorded notes on the 88-key keyboard.
     LaunchedEffect(previewRecording) {
         val rec = previewRecording
         if (rec == null) {
+            synth.allNotesOff()
             previewActiveNotes = emptyMap()
             previewProgress = 0f
             previewElapsedSec = 0
@@ -143,6 +151,8 @@ fun RecordingsSheet(
             previewRecording = null
             return@LaunchedEffect
         }
+        synth.start()
+        var prevHeld = emptyMap<Int, Int>()
         val startWall = System.currentTimeMillis()
         while (previewRecording?.id == rec.id) {
             val elapsedMs = (System.currentTimeMillis() - startWall).toDouble()
@@ -150,11 +160,21 @@ fun RecordingsSheet(
             val held = allNotes
                 .filter { elapsedMs >= it.startMs && elapsedMs < it.endMs }
                 .associate { it.pitch to it.velocity }
+            for (pitch in prevHeld.keys - held.keys) {
+                synth.noteOff(pitch)
+            }
+            for ((pitch, vel) in held) {
+                if (pitch !in prevHeld) {
+                    synth.noteOn(pitch, vel)
+                }
+            }
+            prevHeld = held
             previewActiveNotes = held
             previewProgress = (elapsedMs / totalMs).toFloat().coerceIn(0f, 1f)
             previewElapsedSec = (elapsedMs / 1000.0).toInt()
-            delay(33L)
+            delay(16L)
         }
+        synth.allNotesOff()
         previewActiveNotes = emptyMap()
         previewProgress = 0f
         previewElapsedSec = 0

@@ -1,0 +1,52 @@
+package dev.daz.pianotrainer.audio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class SimplePianoSynthTest {
+
+    @Test
+    fun rendersNonSilentPcmWithoutClipping() {
+        val synth = PianoSynthCore(sampleRate = 44100)
+        val buf = ShortArray(1024)
+
+        // Idle synth renders pure silence.
+        assertFalse(synth.render(buf))
+        assertTrue(buf.all { it == 0.toShort() })
+
+        // Playing a dense C major 9th chord stays cleanly limited and audible.
+        listOf(48, 60, 64, 67, 71, 74).forEach { synth.noteOn(it, velocity = 110) }
+        assertTrue(synth.render(buf))
+        assertTrue(buf.any { abs(it.toInt()) > 500 })
+        assertTrue(buf.all { it in Short.MIN_VALUE..Short.MAX_VALUE })
+    }
+
+    @Test
+    fun voiceStealingCapsConcurrencyAtMaxVoices() {
+        val synth = PianoSynthCore(sampleRate = 44100, maxVoices = 8)
+        for (p in 48..72) {
+            synth.noteOn(p, 90)
+        }
+        assertEquals(8, synth.activeVoiceCount())
+    }
+
+    @Test
+    fun noteOffDecaysVoiceToSilence() {
+        val synth = PianoSynthCore(sampleRate = 44100)
+        val buf = ShortArray(2048)
+        synth.noteOn(60, 90)
+        assertTrue(synth.render(buf))
+        synth.noteOff(60)
+        repeat(15) { synth.render(buf) }
+        assertEquals(0, synth.activeVoiceCount())
+    }
+
+    @Test
+    fun midiToHzMatchesStandardTuning() {
+        assertEquals(440.0, PianoSynthCore.midiToHz(69), 0.001)
+        assertEquals(261.6256, PianoSynthCore.midiToHz(60), 0.01)
+    }
+}

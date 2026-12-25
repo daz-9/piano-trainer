@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.audio.SimplePianoSynth
 import dev.daz.pianotrainer.midi.FinishedRecording
 import dev.daz.pianotrainer.midi.MidiConnectionManager
 import dev.daz.pianotrainer.midi.MidiConstants
@@ -91,6 +93,12 @@ fun PracticeScreen(
     var showToolsSheet by remember(scoreId) { mutableStateOf(false) }
     var tempoMode by remember(scoreId) { mutableStateOf(false) }
     var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
+    var synthAudioEnabled by remember(scoreId) { mutableStateOf(false) }
+    val synth = remember { SimplePianoSynth() }
+
+    DisposableEffect(Unit) {
+        onDispose { synth.release() }
+    }
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -240,34 +248,50 @@ fun PracticeScreen(
         }
     }
 
-    // Optional tempo-guided visual playhead (scaled by tempoPercent, honoring A–B loops).
-    LaunchedEffect(engine, tempoMode, isTempoPlaying, tempoPercent) {
-        if (!tempoMode || !isTempoPlaying) return@LaunchedEffect
+    // Optional tempo-guided visual + audio playhead (scaled by tempoPercent, honoring A–B loops).
+    LaunchedEffect(engine, tempoMode, isTempoPlaying, tempoPercent, synthAudioEnabled) {
+        if (!tempoMode || !isTempoPlaying) {
+            synth.allNotesOff()
+            return@LaunchedEffect
+        }
         val steps = engine.steps()
         if (steps.isEmpty()) return@LaunchedEffect
-        while (tempoMode && isTempoPlaying) {
-            val idx = engine.snapshot().stepIndex
-            val curStep = steps.getOrNull(idx) ?: break
-            val nextStep = steps.getOrNull(idx + 1)
-            val baseWaitMs = if (nextStep != null) {
-                val curMs = TempoMap.tickToMs(curStep.startTick, score.tempoChanges, score.ticksPerQuarter)
-                val nextMs = TempoMap.tickToMs(nextStep.startTick, score.tempoChanges, score.ticksPerQuarter)
-                (nextMs - curMs).coerceAtLeast(80.0)
-            } else {
-                500.0
+        if (synthAudioEnabled) synth.start()
+        var soundingPitches = emptySet<Int>()
+        try {
+            while (tempoMode && isTempoPlaying) {
+                val idx = engine.snapshot().stepIndex
+                val curStep = steps.getOrNull(idx) ?: break
+                val nextStep = steps.getOrNull(idx + 1)
+                if (synthAudioEnabled) {
+                    for (p in soundingPitches) synth.noteOff(p)
+                    for (n in curStep.notes) {
+                        synth.noteOn(n.event.pitch, n.event.velocity)
+                    }
+                    soundingPitches = curStep.pitches
+                }
+                val baseWaitMs = if (nextStep != null) {
+                    val curMs = TempoMap.tickToMs(curStep.startTick, score.tempoChanges, score.ticksPerQuarter)
+                    val nextMs = TempoMap.tickToMs(nextStep.startTick, score.tempoChanges, score.ticksPerQuarter)
+                    (nextMs - curMs).coerceAtLeast(80.0)
+                } else {
+                    500.0
+                }
+                val scaledDelay = (baseWaitMs * 100.0 / tempoPercent.coerceIn(25, 120)).toLong().coerceAtLeast(60L)
+                delay(scaledDelay)
+                if (idx < steps.lastIndex) {
+                    engine.jumpToStep(idx + 1)
+                    snapshot = engine.snapshot()
+                } else if (engine.loopStartMeasure != null && engine.loopEndMeasure != null) {
+                    engine.jumpToStep(0)
+                    snapshot = engine.snapshot()
+                } else {
+                    isTempoPlaying = false
+                    break
+                }
             }
-            val scaledDelay = (baseWaitMs * 100.0 / tempoPercent.coerceIn(25, 120)).toLong().coerceAtLeast(60L)
-            delay(scaledDelay)
-            if (idx < steps.lastIndex) {
-                engine.jumpToStep(idx + 1)
-                snapshot = engine.snapshot()
-            } else if (engine.loopStartMeasure != null && engine.loopEndMeasure != null) {
-                engine.jumpToStep(0)
-                snapshot = engine.snapshot()
-            } else {
-                isTempoPlaying = false
-                break
-            }
+        } finally {
+            synth.allNotesOff()
         }
     }
 
@@ -460,6 +484,11 @@ fun PracticeScreen(
                     ) {
                         Text(if (isTempoPlaying) "Pause" else "Play")
                     }
+                    FilterChip(
+                        selected = synthAudioEnabled,
+                        onClick = { synthAudioEnabled = !synthAudioEnabled },
+                        label = { Text(if (synthAudioEnabled) "Sound On" else "Sound Off") },
+                    )
                     // Quiet visual metronome beat pulse
                     Box(
                         modifier = Modifier
