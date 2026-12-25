@@ -101,5 +101,5 @@ This Termux environment has `openjdk-17` (`17.0.21.1`), `openjdk-21` (`21.0.13.1
 3. **Treat BLE-MIDI as the first-class transport** and USB MIDI as a peer sharing the exact same `MidiEvent` stream/interface.
 4. **Always filter/handle MIDI edge cases:** Note-On velocity 0 = Note-Off, Running Status, multi-message packets, CC64 sustain pedal, system real-time bytes (0xF8–0xFF), and abrupt disconnects.
 5. **Check permissions cleanly for API 31–36** (`BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`, graceful denial states).
-6. **Keep secrets, keystores, and build artifacts out of git.**
+6. **Keep secrets, keystores, and build artifacts out of git.** (CI uses `ANDROID_DEBUG_KEYSTORE_B64` secret so every build has a stable signature — always install updates with `pm install -r`, never `pm uninstall`, so imported scores are preserved.)
 7. **Always verify before claiming success:** compile/build check, unit tests on MIDI parsing & music theory, and real-device test notes against the Roland FP-10.
