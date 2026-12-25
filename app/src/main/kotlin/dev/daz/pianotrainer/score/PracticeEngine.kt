@@ -37,6 +37,8 @@ class PracticeEngine(
     private var activeSteps: List<PracticeStep> = filterSteps()
     private var currentStepIndex: Int = 0
     private val pressedPitches = LinkedHashSet<Int>()
+    // Pitches held over from the step we just completed — never flagged as "wrong" until released.
+    private val carryoverPitches = LinkedHashSet<Int>()
     private var isComplete: Boolean = activeSteps.isEmpty()
 
     private fun filterSteps(): List<PracticeStep> {
@@ -79,9 +81,11 @@ class PracticeEngine(
         currentStepIndex = 0
         isComplete = activeSteps.isEmpty()
         pressedPitches.clear()
+        carryoverPitches.clear()
     }
 
     fun jumpToStep(index: Int) {
+        carryoverPitches.clear()
         if (activeSteps.isEmpty()) {
             currentStepIndex = 0
             isComplete = true
@@ -108,10 +112,15 @@ class PracticeEngine(
     }
 
     fun onNoteOn(pitch: Int): PracticeSnapshot {
+        // Re-pressing a key clears any carryover exemption from the previous step.
+        carryoverPitches.remove(pitch)
         pressedPitches.add(pitch)
         if (!isComplete && activeSteps.isNotEmpty()) {
             val expected = activeSteps[currentStepIndex].pitches
             if (expected.isNotEmpty() && pressedPitches.containsAll(expected)) {
+                // Keep currently held matched notes exempt from "wrong" feedback on the next step.
+                carryoverPitches.clear()
+                carryoverPitches.addAll(pressedPitches)
                 advanceStep()
             }
         }
@@ -120,6 +129,7 @@ class PracticeEngine(
 
     fun onNoteOff(pitch: Int): PracticeSnapshot {
         pressedPitches.remove(pitch)
+        carryoverPitches.remove(pitch)
         return snapshot()
     }
 
@@ -138,7 +148,11 @@ class PracticeEngine(
         val currentStep = activeSteps.getOrNull(currentStepIndex)
         val expected = if (isComplete) emptySet() else (currentStep?.pitches ?: emptySet())
         val matched = pressedPitches.intersect(expected)
-        val wrong = if (isComplete) emptySet() else pressedPitches.subtract(expected)
+        val wrong = if (isComplete) {
+            emptySet()
+        } else {
+            pressedPitches.subtract(expected).subtract(carryoverPitches)
+        }
         return PracticeSnapshot(
             stepIndex = currentStepIndex,
             totalSteps = activeSteps.size,

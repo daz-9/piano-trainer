@@ -59,6 +59,12 @@ class NotationModelTest {
 
         val advanced = engine.onNoteOn(64)
         assertEquals(1, advanced.stepIndex)
+        // Keys still held from step 0 must NOT be flagged as wrong on step 1!
+        assertTrue(advanced.wrongPitches.isEmpty())
+
+        // Pressing a brand-new wrong key DOES get flagged.
+        val realWrong = engine.onNoteOn(61)
+        assertEquals(setOf(61), realWrong.wrongPitches)
     }
 
     @Test

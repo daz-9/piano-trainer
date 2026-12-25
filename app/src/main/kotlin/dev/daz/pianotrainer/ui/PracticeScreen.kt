@@ -178,8 +178,8 @@ fun PracticeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFF232833), RoundedCornerShape(16.dp)),
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0xFFD6D1C7), RoundedCornerShape(14.dp)),
             )
 
             // Honest, calm feedback readout strip
