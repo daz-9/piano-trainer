@@ -54,6 +54,7 @@ import dev.daz.pianotrainer.score.PracticeHandFilter
 import dev.daz.pianotrainer.score.PracticeInsightsTracker
 import dev.daz.pianotrainer.score.SavedScorePrefs
 import dev.daz.pianotrainer.score.Score
+import dev.daz.pianotrainer.score.ScorePrefsRepository
 import dev.daz.pianotrainer.score.TempoMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -87,6 +88,8 @@ fun PracticeScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val recordingRepository = remember(context) { MidiRecordingRepository(context) }
+    val globalPrefs = remember(context) { ScorePrefsRepository(context) }
+    var simpleMode by remember { mutableStateOf(globalPrefs.loadSimpleMode()) }
     val recorder = remember { MidiRecorder() }
     var isRecording by remember { mutableStateOf(false) }
     var recordingElapsedSec by remember { mutableStateOf(0) }
@@ -454,73 +457,75 @@ fun PracticeScreen(
                     ),
             )
 
-            // Honest, calm feedback readout strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val expectedText = if (snapshot.expectedPitches.isEmpty()) {
-                    "Complete"
-                } else {
-                    "Expected: " + snapshot.expectedPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
-                }
-                val wrongText = if (snapshot.wrongPitches.isEmpty()) {
-                    ""
-                } else {
-                    "   ·   Wrong: " + snapshot.wrongPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
-                }
-                Row(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = expectedText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color(0xFF8CC0FF),
-                    )
-                    if (wrongText.isNotEmpty()) {
+            // Bottom readout + 88-key visualizer (hidden completely in Simple Mode)
+            if (!simpleMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val expectedText = if (snapshot.expectedPitches.isEmpty()) {
+                        "Complete"
+                    } else {
+                        "Expected: " + snapshot.expectedPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
+                    }
+                    val wrongText = if (snapshot.wrongPitches.isEmpty()) {
+                        ""
+                    } else {
+                        "   ·   Wrong: " + snapshot.wrongPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
+                    }
+                    Row(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = wrongText,
+                            text = expectedText,
                             style = MaterialTheme.typography.bodyMedium,
                             fontFamily = FontFamily.Monospace,
-                            color = Color(0xFFE86C6C),
+                            color = Color(0xFF8CC0FF),
+                        )
+                        if (wrongText.isNotEmpty()) {
+                            Text(
+                                text = wrongText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFFE86C6C),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Sustain $sustainPedal",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF9AA3B2),
+                        )
+                        LinearProgressIndicator(
+                            progress = { sustainPedal / 127f },
+                            modifier = Modifier
+                                .width(110.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = Color(0xFF5BA4FC),
+                            trackColor = Color(0xFF2A303C),
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Sustain $sustainPedal",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF9AA3B2),
-                    )
-                    LinearProgressIndicator(
-                        progress = { sustainPedal / 127f },
-                        modifier = Modifier
-                            .width(110.dp)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = Color(0xFF5BA4FC),
-                        trackColor = Color(0xFF2A303C),
-                    )
-                }
+                // Anchored 88-key visualizer showing expected (blue), correct (green), and wrong (red)
+                PianoKeyboardView(
+                    activeNotes = activeNotes,
+                    expectedNotes = snapshot.expectedPitches,
+                    wrongNotes = snapshot.wrongPitches,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
             }
-
-            // Anchored 88-key visualizer showing expected (blue), correct (green), and wrong (red)
-            PianoKeyboardView(
-                activeNotes = activeNotes,
-                expectedNotes = snapshot.expectedPitches,
-                wrongNotes = snapshot.wrongPitches,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .clip(RoundedCornerShape(10.dp)),
-            )
         }
     }
 
@@ -529,6 +534,7 @@ fun PracticeScreen(
             handFilter = handFilter,
             tempoMode = tempoMode,
             tempoPercent = tempoPercent,
+            simpleMode = simpleMode,
             onHandFilterChange = { option ->
                 handFilter = option
                 engine.setHandFilter(option)
@@ -541,6 +547,11 @@ fun PracticeScreen(
             onToggleTempoMode = {
                 tempoMode = !tempoMode
                 if (!tempoMode) isTempoPlaying = false
+            },
+            onToggleSimpleMode = {
+                val next = !simpleMode
+                simpleMode = next
+                globalPrefs.saveSimpleMode(next)
             },
             onOpenTracks = { showTracksSheet = true },
             onOpenInsights = { showInsightsSheet = true },

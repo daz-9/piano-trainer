@@ -48,4 +48,10 @@ class ScorePrefsRepository(context: Context) {
             .putInt("tempo:$scoreId", value.tempoPercent.coerceIn(25, 120))
             .apply()
     }
+
+    fun loadSimpleMode(): Boolean = prefs.getBoolean("global:simple_mode", false)
+
+    fun saveSimpleMode(enabled: Boolean) {
+        prefs.edit().putBoolean("global:simple_mode", enabled).apply()
+    }
 }

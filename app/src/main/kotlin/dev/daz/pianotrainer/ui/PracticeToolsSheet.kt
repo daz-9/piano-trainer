@@ -33,8 +33,10 @@ fun PracticeToolsSheet(
     handFilter: PracticeHandFilter,
     tempoMode: Boolean,
     tempoPercent: Int,
+    simpleMode: Boolean,
     onHandFilterChange: (PracticeHandFilter) -> Unit,
     onToggleTempoMode: () -> Unit,
+    onToggleSimpleMode: () -> Unit,
     onOpenTracks: () -> Unit,
     onOpenInsights: () -> Unit,
     onOpenTakes: () -> Unit,
@@ -103,6 +105,27 @@ fun PracticeToolsSheet(
                         selected = tempoMode,
                         onClick = { if (!tempoMode) onToggleTempoMode() },
                         label = { Text("Tempo Guide ($tempoPercent%)") },
+                    )
+                }
+            }
+
+            // Display layout
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Display",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFF8CC0FF),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !simpleMode,
+                        onClick = { if (simpleMode) onToggleSimpleMode() },
+                        label = { Text("Full (with Piano)") },
+                    )
+                    FilterChip(
+                        selected = simpleMode,
+                        onClick = { if (!simpleMode) onToggleSimpleMode() },
+                        label = { Text("Simple Mode (Sheet Only)") },
                     )
                 }
             }
