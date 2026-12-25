@@ -47,3 +47,11 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
 }
+
+// ktmidi:0.12.0 transitively bumps androidx.core to 1.18.0 (requires compileSdk 36 / AGP 8.9.1).
+// Pin back to 1.15.0 until we bump AGP + compileSdk together for M3E (material3:1.5.0).
+configurations.all {
+    resolutionStrategy {
+        force("androidx.core:core:1.15.0", "androidx.core:core-ktx:1.15.0")
+    }
+}
