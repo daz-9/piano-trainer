@@ -480,6 +480,37 @@ private fun GrandStaffSystemRow(
                     )
                 }
 
+                // Draw subtle inline rest mark if one hand is silent on this step
+                // (and not still sustaining an earlier note across this tick).
+                val hasTrebleNow = step.notes.any { it.clef == StaffClef.TREBLE }
+                val hasBassNow = step.notes.any { it.clef == StaffClef.BASS }
+                if (!hasTrebleNow || !hasBassNow) {
+                    val sustainingTreble = hasTrebleNow || measureSteps.take(localIdx).any { prev ->
+                        prev.notes.any { it.clef == StaffClef.TREBLE && it.event.endTick > step.startTick }
+                    }
+                    val sustainingBass = hasBassNow || measureSteps.take(localIdx).any { prev ->
+                        prev.notes.any { it.clef == StaffClef.BASS && it.event.endTick > step.startTick }
+                    }
+                    val smallRestW = staffSpacing * 0.72f
+                    val smallRestH = staffSpacing * 0.34f
+                    val restColor = if (isActive) NoteExpected.copy(alpha = 0.55f) else InkColor.copy(alpha = 0.45f)
+                    if (!sustainingTreble && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.TREBLE } }) {
+                        // Half-rest style marker sitting on middle line (line 3 = trebleTopY + 2 * staffSpacing)
+                        drawRect(
+                            color = restColor,
+                            topLeft = Offset(x - smallRestW / 2f, trebleTopY + staffSpacing * 2f - smallRestH),
+                            size = Size(smallRestW, smallRestH),
+                        )
+                    }
+                    if (!sustainingBass && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.BASS } }) {
+                        drawRect(
+                            color = restColor,
+                            topLeft = Offset(x - smallRestW / 2f, bassTopY + staffSpacing * 2f - smallRestH),
+                            size = Size(smallRestW, smallRestH),
+                        )
+                    }
+                }
+
                 // Wrong pressed keys as red ghost noteheads on the current step column
                 if (isActive && snapshot.wrongPitches.isNotEmpty()) {
                     for (wrongPitch in snapshot.wrongPitches) {

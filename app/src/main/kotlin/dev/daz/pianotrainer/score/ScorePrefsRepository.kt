@@ -1,0 +1,51 @@
+package dev.daz.pianotrainer.score
+
+import android.content.Context
+
+data class SavedScorePrefs(
+    val trackAssignments: Map<Int, HandAssignment> = emptyMap(),
+    val splitPoint: Int = 60,
+    val tempoPercent: Int = 100,
+)
+
+/**
+ * Lightweight per-score preferences backed by SharedPreferences.
+ * Preserves track assignments, split point, and tempo % across app restarts and in-place upgrades.
+ */
+class ScorePrefsRepository(context: Context) {
+    private val prefs = context.applicationContext
+        .getSharedPreferences("piano_trainer_score_prefs", Context.MODE_PRIVATE)
+
+    fun load(scoreId: String): SavedScorePrefs {
+        val rawMap = prefs.getString("tracks:$scoreId", null).orEmpty()
+        val assignments = LinkedHashMap<Int, HandAssignment>()
+        if (rawMap.isNotBlank()) {
+            rawMap.split(';').forEach { entry ->
+                val parts = entry.split('=')
+                if (parts.size == 2) {
+                    val idx = parts[0].toIntOrNull()
+                    val hand = runCatching { HandAssignment.valueOf(parts[1]) }.getOrNull()
+                    if (idx != null && hand != null) {
+                        assignments[idx] = hand
+                    }
+                }
+            }
+        }
+        val splitPoint = prefs.getInt("split:$scoreId", 60).coerceIn(48, 72)
+        val tempoPercent = prefs.getInt("tempo:$scoreId", 100).coerceIn(25, 120)
+        return SavedScorePrefs(
+            trackAssignments = assignments,
+            splitPoint = splitPoint,
+            tempoPercent = tempoPercent,
+        )
+    }
+
+    fun save(scoreId: String, value: SavedScorePrefs) {
+        val serialized = value.trackAssignments.entries.joinToString(";") { (k, v) -> "$k=${v.name}" }
+        prefs.edit()
+            .putString("tracks:$scoreId", serialized)
+            .putInt("split:$scoreId", value.splitPoint.coerceIn(48, 72))
+            .putInt("tempo:$scoreId", value.tempoPercent.coerceIn(25, 120))
+            .apply()
+    }
+}

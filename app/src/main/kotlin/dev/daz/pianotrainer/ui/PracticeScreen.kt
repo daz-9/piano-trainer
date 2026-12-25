@@ -19,6 +19,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,11 +44,17 @@ import dev.daz.pianotrainer.score.HandAssignment
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
+import dev.daz.pianotrainer.score.SavedScorePrefs
 import dev.daz.pianotrainer.score.Score
+import dev.daz.pianotrainer.score.TempoMap
+import kotlinx.coroutines.delay
 
 @Composable
 fun PracticeScreen(
+    scoreId: String,
     score: Score,
+    initialPrefs: SavedScorePrefs,
+    onSavePrefs: (SavedScorePrefs) -> Unit,
     midiManager: MidiConnectionManager,
     onBackToLibrary: () -> Unit,
     onOpenMidiSheet: () -> Unit,
@@ -56,9 +63,12 @@ fun PracticeScreen(
     val activeNotes by midiManager.activeNotes.collectAsState()
     val sustainPedal by midiManager.sustainPedal.collectAsState()
 
-    var trackAssignments by remember(score) { mutableStateOf<Map<Int, HandAssignment>>(emptyMap()) }
-    var splitPoint by remember(score) { mutableStateOf(60) }
-    var showTracksSheet by remember(score) { mutableStateOf(false) }
+    var trackAssignments by remember(scoreId) { mutableStateOf(initialPrefs.trackAssignments) }
+    var splitPoint by remember(scoreId) { mutableStateOf(initialPrefs.splitPoint) }
+    var tempoPercent by remember(scoreId) { mutableStateOf(initialPrefs.tempoPercent) }
+    var showTracksSheet by remember(scoreId) { mutableStateOf(false) }
+    var tempoMode by remember(scoreId) { mutableStateOf(false) }
+    var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
 
     val prepared = remember(score, trackAssignments, splitPoint) {
         NotationMapper.prepare(score, handAssignments = trackAssignments, splitPoint = splitPoint)
@@ -92,13 +102,55 @@ fun PracticeScreen(
         }
     }
 
-    // Subscribe to live MIDI NoteOn / NoteOff events to drive wait-for-note verification.
+    // Persist per-score practice preferences whenever track mapping, split point, or tempo changes.
+    LaunchedEffect(scoreId, trackAssignments, splitPoint, tempoPercent) {
+        onSavePrefs(
+            SavedScorePrefs(
+                trackAssignments = trackAssignments,
+                splitPoint = splitPoint,
+                tempoPercent = tempoPercent,
+            ),
+        )
+    }
+
+    // Subscribe to live MIDI NoteOn / NoteOff events to drive verification (and wait-for-note advancement).
     LaunchedEffect(engine, midiManager) {
         midiManager.events.collect { event ->
             snapshot = when (event) {
                 is MidiEvent.NoteOn -> engine.onNoteOn(event.note)
                 is MidiEvent.NoteOff -> engine.onNoteOff(event.note)
                 else -> snapshot
+            }
+        }
+    }
+
+    // Optional tempo-guided visual playhead (scaled by tempoPercent, honoring A–B loops).
+    LaunchedEffect(engine, tempoMode, isTempoPlaying, tempoPercent) {
+        if (!tempoMode || !isTempoPlaying) return@LaunchedEffect
+        val steps = engine.steps()
+        if (steps.isEmpty()) return@LaunchedEffect
+        while (tempoMode && isTempoPlaying) {
+            val idx = engine.snapshot().stepIndex
+            val curStep = steps.getOrNull(idx) ?: break
+            val nextStep = steps.getOrNull(idx + 1)
+            val baseWaitMs = if (nextStep != null) {
+                val curMs = TempoMap.tickToMs(curStep.startTick, score.tempoChanges, score.ticksPerQuarter)
+                val nextMs = TempoMap.tickToMs(nextStep.startTick, score.tempoChanges, score.ticksPerQuarter)
+                (nextMs - curMs).coerceAtLeast(80.0)
+            } else {
+                500.0
+            }
+            val scaledDelay = (baseWaitMs * 100.0 / tempoPercent.coerceIn(25, 120)).toLong().coerceAtLeast(60L)
+            delay(scaledDelay)
+            if (idx < steps.lastIndex) {
+                engine.jumpToStep(idx + 1)
+                snapshot = engine.snapshot()
+            } else if (engine.loopStartMeasure != null && engine.loopEndMeasure != null) {
+                engine.jumpToStep(0)
+                snapshot = engine.snapshot()
+            } else {
+                isTempoPlaying = false
+                break
             }
         }
     }
@@ -184,6 +236,14 @@ fun PracticeScreen(
                     OutlinedButton(onClick = { showTracksSheet = true }) {
                         Text("Tracks")
                     }
+                    FilterChip(
+                        selected = tempoMode,
+                        onClick = {
+                            tempoMode = !tempoMode
+                            if (!tempoMode) isTempoPlaying = false
+                        },
+                        label = { Text(if (tempoMode) "Tempo $tempoPercent%" else "Wait Mode") },
+                    )
                 }
 
                 Row(
@@ -267,6 +327,40 @@ fun PracticeScreen(
                             Text("Reset")
                         }
                     }
+                }
+            }
+
+            // Optional compact tempo-guided playback bar
+            if (tempoMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF161A22))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = { isTempoPlaying = !isTempoPlaying },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF5BA4FC),
+                            contentColor = Color(0xFF07111C),
+                        ),
+                    ) {
+                        Text(if (isTempoPlaying) "Pause" else "Play")
+                    }
+                    Text(
+                        text = "Speed: $tempoPercent% (${(score.initialBpm * tempoPercent / 100.0).toInt()} BPM)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFFD6DAE2),
+                    )
+                    Slider(
+                        value = tempoPercent.toFloat(),
+                        onValueChange = { tempoPercent = ((it.toInt() / 5) * 5).coerceIn(25, 120) },
+                        valueRange = 25f..120f,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 

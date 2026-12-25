@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import dev.daz.pianotrainer.midi.MidiConnectionManager
 import dev.daz.pianotrainer.score.Score
+import dev.daz.pianotrainer.score.ScorePrefsRepository
 import dev.daz.pianotrainer.score.ScoreRepository
 import dev.daz.pianotrainer.score.StoredScoreEntry
 import dev.daz.pianotrainer.ui.MidiConnectionSheet
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private lateinit var midiManager: MidiConnectionManager
     private lateinit var scoreRepository: ScoreRepository
+    private lateinit var prefsRepository: ScorePrefsRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,11 +38,12 @@ class MainActivity : ComponentActivity() {
         midiManager = MidiConnectionManager(this)
         midiManager.startMonitoringUsb()
         scoreRepository = ScoreRepository(this)
+        prefsRepository = ScorePrefsRepository(this)
 
         setContent {
             val scope = rememberCoroutineScope()
             var scores by remember { mutableStateOf(scoreRepository.listScores()) }
-            var activeScore by remember { mutableStateOf<Score?>(null) }
+            var activeScore by remember { mutableStateOf<Pair<String, Score>?>(null) }
             var importStatus by remember { mutableStateOf<String?>(null) }
             var showMidiSheet by remember { mutableStateOf(false) }
 
@@ -53,8 +56,8 @@ class MainActivity : ComponentActivity() {
             )
 
             MaterialTheme(colorScheme = colors) {
-                val currentScore = activeScore
-                if (currentScore == null) {
+                val current = activeScore
+                if (current == null) {
                     ScoreLibraryScreen(
                         midiManager = midiManager,
                         scores = scores,
@@ -68,7 +71,7 @@ class MainActivity : ComponentActivity() {
                                     scores = withContext(Dispatchers.IO) { scoreRepository.listScores() }
                                     importStatus = "Imported \"${entry.title}\""
                                 }.onFailure { err ->
-                                    importStatus = "Import failed: ${err.message ?: "invalid .mid file"}"
+                                    importStatus = "Import failed: ${err.message ?: "invalid score file"}"
                                 }
                             }
                         },
@@ -78,7 +81,7 @@ class MainActivity : ComponentActivity() {
                                     runCatching { scoreRepository.loadScore(entry.id) }
                                 }
                                 loaded.onSuccess { score ->
-                                    activeScore = score
+                                    activeScore = entry.id to score
                                 }.onFailure { err ->
                                     importStatus = "Could not open score: ${err.message}"
                                 }
@@ -94,8 +97,13 @@ class MainActivity : ComponentActivity() {
                         onOpenMidiSheet = { showMidiSheet = true },
                     )
                 } else {
+                    val (scoreId, scoreObj) = current
+                    val initialPrefs = remember(scoreId) { prefsRepository.load(scoreId) }
                     PracticeScreen(
-                        score = currentScore,
+                        scoreId = scoreId,
+                        score = scoreObj,
+                        initialPrefs = initialPrefs,
+                        onSavePrefs = { prefsRepository.save(scoreId, it) },
                         midiManager = midiManager,
                         onBackToLibrary = { activeScore = null },
                         onOpenMidiSheet = { showMidiSheet = true },
