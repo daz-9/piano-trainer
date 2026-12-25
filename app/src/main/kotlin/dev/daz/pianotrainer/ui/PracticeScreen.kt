@@ -1,5 +1,6 @@
 package dev.daz.pianotrainer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -151,6 +152,17 @@ fun PracticeScreen(
             } else {
                 isTempoPlaying = false
                 break
+            }
+        }
+    }
+
+    // Close sub-modes (Tracks sheet / bar loop selection) on back before exiting PracticeScreen.
+    BackHandler(enabled = showTracksSheet || isSelectingLoop) {
+        when {
+            showTracksSheet -> showTracksSheet = false
+            isSelectingLoop -> {
+                isSelectingLoop = false
+                pendingLoopRange = null
             }
         }
     }

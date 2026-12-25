@@ -3,6 +3,7 @@ package dev.daz.pianotrainer
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +69,19 @@ class MainActivity : ComponentActivity() {
             )
 
             MaterialTheme(colorScheme = colors) {
+                // Handle Android system back gesture/button cleanly instead of finishing the Activity.
+                BackHandler(enabled = showMidiSheet || activeScore != null || currentFolderId != null) {
+                    when {
+                        showMidiSheet -> showMidiSheet = false
+                        activeScore != null -> activeScore = null
+                        currentFolderId != null -> {
+                            currentFolderId = folderState.folders
+                                .firstOrNull { it.id == currentFolderId }
+                                ?.parentId
+                        }
+                    }
+                }
+
                 val current = activeScore
                 if (current == null) {
                     ScoreLibraryScreen(
