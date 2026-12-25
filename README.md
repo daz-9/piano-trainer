@@ -13,6 +13,14 @@ A non-gamified, Kotlin-first Android piano learning app focused on **Bluetooth L
 - **Built-in Audio & MIDI Out:** Pure-Kotlin 24-voice piano synth (`Grand` / `Felt` voices) plus direct MIDI output back to the FP-10 (`Out: FP-10`).
 - **Library & Recordings:** M3E score library with search, nested folders, non-destructive score rename, `.mid`/`.musicxml`/`.mxl` import, SMF Type 0 recording/playback/export, and persistent Practice Insights + offline Practice Coach.
 
+## Screenshots
+
+| Full Practice View | Simple Mode (Sheet Only) |
+|---|---|
+| ![Full Practice View](docs/screenshots/practice-full.png) | ![Simple Mode](docs/screenshots/practice-simple.png) |
+
+![Score Library](docs/screenshots/score-library.png)
+
 See [AGENTS.md](AGENTS.md) for architecture, device facts, Roland FP-10 BLE-MIDI notes, and engineering rules.
 See [docs/roadmap.md](docs/roadmap.md) for the full implemented feature list and remaining roadmap.
 See [docs/file-formats.md](docs/file-formats.md) for supported MIDI and MusicXML formats.
