@@ -80,6 +80,7 @@ fun PracticeScreen(
     var tempoPercent by remember(scoreId) { mutableStateOf(initialPrefs.tempoPercent) }
     var showTracksSheet by remember(scoreId) { mutableStateOf(false) }
     var showInsightsSheet by remember(scoreId) { mutableStateOf(false) }
+    var showToolsSheet by remember(scoreId) { mutableStateOf(false) }
     var tempoMode by remember(scoreId) { mutableStateOf(false) }
     var isTempoPlaying by remember(scoreId) { mutableStateOf(false) }
 
@@ -225,9 +226,10 @@ fun PracticeScreen(
         }
     }
 
-    // Close sub-modes (Tracks / Insights / Recordings sheet / bar loop selection) on back before exiting PracticeScreen.
-    BackHandler(enabled = showTracksSheet || showInsightsSheet || showRecordingsSheet || isSelectingLoop) {
+    // Close sub-modes (Tools / Tracks / Insights / Recordings sheet / bar loop selection) on back before exiting PracticeScreen.
+    BackHandler(enabled = showToolsSheet || showTracksSheet || showInsightsSheet || showRecordingsSheet || isSelectingLoop) {
         when {
+            showToolsSheet -> showToolsSheet = false
             showTracksSheet -> showTracksSheet = false
             showInsightsSheet -> showInsightsSheet = false
             showRecordingsSheet -> showRecordingsSheet = false
@@ -249,7 +251,7 @@ fun PracticeScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Top bar: Back to Library, title + measure info, MIDI status pill
+            // Clean, minimal top bar: Back, title/position, essential actions + MIDI status pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -257,7 +259,7 @@ fun PracticeScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     TextButton(onClick = onBackToLibrary) {
@@ -269,11 +271,17 @@ fun PracticeScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFF0F2F5),
+                            maxLines = 1,
                         )
+                        val handSuffix = when (handFilter) {
+                            PracticeHandFilter.BOTH -> ""
+                            PracticeHandFilter.RIGHT -> " · Right"
+                            PracticeHandFilter.LEFT -> " · Left"
+                        }
                         val progressText = if (snapshot.isComplete) {
-                            "Finished — tap Reset to practice again"
+                            "Finished"
                         } else {
-                            "Measure ${snapshot.currentMeasure} · Step ${snapshot.stepIndex + 1} / ${snapshot.totalSteps}"
+                            "Bar ${snapshot.currentMeasure} · ${snapshot.stepIndex + 1}/${snapshot.totalSteps}$handSuffix"
                         }
                         Text(
                             text = progressText,
@@ -283,84 +291,6 @@ fun PracticeScreen(
                     }
                 }
 
-                MidiStatusPill(
-                    connectedName = connectedDevice?.let { "${it.name} · ${it.transport.name}" },
-                    onClick = onOpenMidiSheet,
-                )
-            }
-
-            // Compact practice controls bar (Hands L/R/Both + Measure navigation + Reset)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (option in PracticeHandFilter.entries) {
-                        val label = when (option) {
-                            PracticeHandFilter.BOTH -> "Both Hands"
-                            PracticeHandFilter.RIGHT -> "Right"
-                            PracticeHandFilter.LEFT -> "Left"
-                        }
-                        FilterChip(
-                            selected = handFilter == option,
-                            onClick = {
-                                handFilter = option
-                                engine.setHandFilter(option)
-                                val loop = activeLoopRange
-                                if (loop != null) {
-                                    engine.setMeasureLoop(loop.first, loop.last)
-                                }
-                                snapshot = engine.snapshot()
-                            },
-                            label = { Text(label) },
-                        )
-                    }
-                    OutlinedButton(onClick = { showTracksSheet = true }) {
-                        Text("Tracks")
-                    }
-                    OutlinedButton(onClick = { showInsightsSheet = true }) {
-                        Text("Insights")
-                    }
-                    FilterChip(
-                        selected = isRecording,
-                        onClick = {
-                            if (isRecording) {
-                                val finished = recorder.stop()
-                                isRecording = false
-                                val defaultName = MidiRecorder.defaultRecordingName(score.title)
-                                pendingSave = finished to defaultName
-                            } else {
-                                recorder.start()
-                                isRecording = true
-                            }
-                        },
-                        label = {
-                            Text(
-                                if (isRecording) "● Stop ${formatDuration(recordingElapsedSec)}" else "Record",
-                                color = if (isRecording) Color(0xFFFF8F8F) else Color.Unspecified,
-                            )
-                        },
-                    )
-                    OutlinedButton(onClick = {
-                        recordingStatus = null
-                        coroutineScope.launch {
-                            recordings = withContext(Dispatchers.IO) { recordingRepository.listRecordings() }
-                        }
-                        showRecordingsSheet = true
-                    }) {
-                        Text("Takes")
-                    }
-                    FilterChip(
-                        selected = tempoMode,
-                        onClick = {
-                            tempoMode = !tempoMode
-                            if (!tempoMode) isTempoPlaying = false
-                        },
-                        label = { Text(if (tempoMode) "Tempo $tempoPercent%" else "Wait Mode") },
-                    )
-                }
-
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -368,7 +298,7 @@ fun PracticeScreen(
                     if (isSelectingLoop) {
                         val rangeLabel = pendingLoopRange?.let { r ->
                             if (r.first == r.last) "Bar ${r.first}" else "Bars ${r.first}–${r.last}"
-                        } ?: "Tap bars on sheet"
+                        } ?: "Tap bars"
                         Text(
                             text = rangeLabel,
                             style = MaterialTheme.typography.labelLarge,
@@ -398,18 +328,23 @@ fun PracticeScreen(
                             Text("Cancel")
                         }
                     } else {
+                        OutlinedButton(onClick = {
+                            engine.previousMeasure()
+                            snapshot = engine.snapshot()
+                        }) {
+                            Text("◀")
+                        }
                         FilterChip(
                             selected = activeLoopRange != null,
                             onClick = {
-                                // Start bar-selection mode pre-highlighted with active loop or current bar.
                                 pendingLoopRange = activeLoopRange ?: (snapshot.currentMeasure..snapshot.currentMeasure)
                                 isSelectingLoop = true
                             },
                             label = {
                                 Text(
                                     activeLoopRange?.let { r ->
-                                        if (r.first == r.last) "Loop: Bar ${r.first}" else "Loop: ${r.first}–${r.last}"
-                                    } ?: "Repeat Bars",
+                                        if (r.first == r.last) "Loop ${r.first}" else "Loop ${r.first}–${r.last}"
+                                    } ?: "Repeat",
                                 )
                             },
                         )
@@ -420,27 +355,42 @@ fun PracticeScreen(
                                 pendingLoopRange = null
                                 jumpToMeasure(currentBar)
                             }) {
-                                Text("Clear", color = Color(0xFFE09F9F))
+                                Text("×", color = Color(0xFFE09F9F))
                             }
-                        }
-                        OutlinedButton(onClick = {
-                            engine.previousMeasure()
-                            snapshot = engine.snapshot()
-                        }) {
-                            Text("Prev Bar")
                         }
                         OutlinedButton(onClick = {
                             engine.nextMeasure()
                             snapshot = engine.snapshot()
                         }) {
-                            Text("Next Bar")
+                            Text("▶")
                         }
-                        OutlinedButton(onClick = {
-                            engine.reset()
-                            snapshot = engine.snapshot()
-                        }) {
-                            Text("Reset")
+                        FilterChip(
+                            selected = isRecording,
+                            onClick = {
+                                if (isRecording) {
+                                    val finished = recorder.stop()
+                                    isRecording = false
+                                    val defaultName = MidiRecorder.defaultRecordingName(score.title)
+                                    pendingSave = finished to defaultName
+                                } else {
+                                    recorder.start()
+                                    isRecording = true
+                                }
+                            },
+                            label = {
+                                Text(
+                                    if (isRecording) "● ${formatDuration(recordingElapsedSec)}" else "● Rec",
+                                    color = if (isRecording) Color(0xFFFF8F8F) else Color(0xFFD6DAE2),
+                                )
+                            },
+                        )
+                        OutlinedButton(onClick = { showToolsSheet = true }) {
+                            Text("Tools")
                         }
+                        MidiStatusPill(
+                            connectedName = connectedDevice?.let { "${it.name} · ${it.transport.name}" },
+                            onClick = onOpenMidiSheet,
+                        )
                     }
                 }
             }
@@ -572,6 +522,41 @@ fun PracticeScreen(
                     .clip(RoundedCornerShape(10.dp)),
             )
         }
+    }
+
+    if (showToolsSheet) {
+        PracticeToolsSheet(
+            handFilter = handFilter,
+            tempoMode = tempoMode,
+            tempoPercent = tempoPercent,
+            onHandFilterChange = { option ->
+                handFilter = option
+                engine.setHandFilter(option)
+                val loop = activeLoopRange
+                if (loop != null) {
+                    engine.setMeasureLoop(loop.first, loop.last)
+                }
+                snapshot = engine.snapshot()
+            },
+            onToggleTempoMode = {
+                tempoMode = !tempoMode
+                if (!tempoMode) isTempoPlaying = false
+            },
+            onOpenTracks = { showTracksSheet = true },
+            onOpenInsights = { showInsightsSheet = true },
+            onOpenTakes = {
+                recordingStatus = null
+                coroutineScope.launch {
+                    recordings = withContext(Dispatchers.IO) { recordingRepository.listRecordings() }
+                }
+                showRecordingsSheet = true
+            },
+            onReset = {
+                engine.reset()
+                snapshot = engine.snapshot()
+            },
+            onDismiss = { showToolsSheet = false },
+        )
     }
 
     if (showTracksSheet) {
