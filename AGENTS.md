@@ -22,7 +22,8 @@ A **non-gamified, Kotlin-first Android piano learning app** built around **real 
 3. **Music-Stand Visual Style** — Stationary white-paper sheet music (`#FAF8F3`) inside a dark-first landscape tablet layout (`2560×1600`, `FLAG_KEEP_SCREEN_ON`).
 
 *Explicitly NOT planned soon:* **Falling-note / piano-roll bars.** Focus on **real sheet music notation** and accurate right/wrong visual feedback.
-*Deferred / post-MVP:* Auto-fingering heuristic fallback for `.mid` files, scales/arpeggios/chords drills, live chord detector, practice session log.
+*Deferred / post-MVP:* Cross-piece insights & chord-spread timing, library sort options, scales/arpeggios/chords drills, live chord detector, drag-and-drop folders.
+*Completed post-MVP highlights:* DP auto-fingering overlay + long-press fingering edits, Bravura SMuFL engraving (beaming, triplets, rests, `8va`/`8vb`, ties/slurs, hairpins, sustain pedal), built-in `Grand`/`Felt` piano synth + FP-10 MIDI output, RhythmTracker + woodblock click, MIDI take recording/playback/export, persistent Insights & offline Practice Coach, nested folders, non-destructive score rename, Simple Mode. See [docs/roadmap.md](docs/roadmap.md).
 
 ---
 
@@ -85,8 +86,8 @@ Suggested Kotlin package split under `app/src/main/kotlin/`:
 This Termux environment has `openjdk-17` (`17.0.21.1`), `openjdk-21` (`21.0.13.1`, current default), and `kotlin` (`2.5.0` / `kotlinc`) installed locally for fast pure-Kotlin checks and unit tests. It does **not** have Gradle or the Android SDK/build-tools installed locally. Two supported build paths:
 
 1. **GitHub Actions (recommended — matches `hyprland-android-native`):**
-   - `ubuntu-latest`, `actions/setup-java@v4` (Temurin JDK 17), `gradle/actions/setup-gradle@v4`.
-   - Upload debug APK as an artifact / rolling pre-release.
+   - `ubuntu-latest`, `actions/checkout@v7`, `actions/setup-java@v6` (Temurin JDK 17), `gradle/actions/setup-gradle@v6`, `actions/upload-artifact@v7`.
+   - Upload debug and R8 release APKs as artifacts (both currently signed with `ANDROID_DEBUG_KEYSTORE_B64` for in-place `pm install -r`).
    - Pull on tablet with `gh` and install via `rish -c 'pm install -r app-debug.apk'`.
 2. **Local on-device Termux build (optional):**
    - Install `gradle`, `aapt2`, `d8`, `apksigner`, `android-tools` via `pkg`, plus Android SDK `platforms;android-36` and `build-tools`. (`openjdk-17`, `openjdk-21`, and `kotlin` are already installed.)

@@ -20,14 +20,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PracticeScreen(
     scoreId: String,
@@ -596,10 +598,21 @@ fun PracticeScreen(
                             color = Color(0xFF8CC0FF),
                         )
                     }
+                    val tempoSliderState = remember {
+                        SliderState(
+                            value = tempoPercent.toFloat(),
+                            valueRange = 25f..120f,
+                        )
+                    }
+                    LaunchedEffect(tempoPercent) {
+                        val target = tempoPercent.toFloat()
+                        if (tempoSliderState.value != target) {
+                            tempoSliderState.value = target
+                        }
+                    }
                     Slider(
-                        value = tempoPercent.toFloat(),
+                        state = tempoSliderState,
                         onValueChange = { tempoPercent = ((it.toInt() / 5) * 5).coerceIn(25, 120) },
-                        valueRange = 25f..120f,
                         modifier = Modifier.weight(1f),
                     )
                 }

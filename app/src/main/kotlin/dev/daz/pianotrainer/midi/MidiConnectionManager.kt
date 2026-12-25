@@ -207,7 +207,16 @@ class MidiConnectionManager(context: Context) {
             return
         }
         if (!callbackRegistered) {
-            mm.registerDeviceCallback(deviceCallback, mainHandler)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                mm.registerDeviceCallback(
+                    MidiManager.TRANSPORT_MIDI_BYTE_STREAM,
+                    { r -> mainHandler.post(r) },
+                    deviceCallback,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                mm.registerDeviceCallback(deviceCallback, mainHandler)
+            }
             callbackRegistered = true
         }
         // Connect automatically if a USB MIDI device is already attached.

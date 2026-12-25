@@ -53,7 +53,7 @@ class ScoreModelsTest {
         }
 
         // Header: format 1, 3 tracks, 480 TPQN
-        addChunk("MThd", listOf(0, 1, 0, 3, 0x01, 0xE0.toByte()).map { it.toByte() })
+        addChunk("MThd", listOf(0, 1, 0, 3, 0x01, 0xE0).map { it.toByte() })
 
         // Track 0: tempo 120 BPM, 3/4 time sig, G major key sig, end of track
         val t0 = listOf(
