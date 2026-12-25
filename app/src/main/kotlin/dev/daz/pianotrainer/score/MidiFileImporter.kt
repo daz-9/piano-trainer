@@ -1,5 +1,6 @@
 package dev.daz.pianotrainer.score
 
+import dev.atsushieno.ktmidi.Midi1CompoundMessage
 import dev.atsushieno.ktmidi.Midi1Music
 import dev.atsushieno.ktmidi.MidiMetaType
 import dev.atsushieno.ktmidi.read
@@ -64,7 +65,7 @@ object MidiFileImporter {
                 val channel = status and 0x0F
 
                 when {
-                    status == 0xFF -> {
+                    status == 0xFF && msg is Midi1CompoundMessage -> {
                         val metaType = msg.msb.toInt() and 0xFF
                         val extra = msg.extraData ?: continue
                         val start = msg.extraDataOffset
