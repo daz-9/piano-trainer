@@ -44,20 +44,67 @@ import dev.daz.pianotrainer.score.PreparedScore
 import dev.daz.pianotrainer.score.StaffClef
 import dev.daz.pianotrainer.score.SystemVerticalLayout
 
+private data class SheetMusicPalette(
+    val background: Color,
+    val ink: Color,
+    val staffLine: Color,
+    val barLine: Color,
+    val label: Color,
+    val dynamics: Color,
+    val fingeringDefault: Color,
+    val pedal: Color,
+    val noteCompleted: Color,
+    val noteExpected: Color,
+    val noteCorrect: Color,
+    val noteWrong: Color,
+    val playheadBg: Color,
+    val loopPendingFill: Color,
+    val loopPendingBorder: Color,
+    val loopActiveFill: Color,
+    val loopActiveBorder: Color,
+)
+
 // Real printed sheet-music paper palette
-private val PaperBg = Color(0xFFFAF8F3)
-private val InkColor = Color(0xFF181A1F)
-private val StaffLineColor = Color(0xFF2D3138)
-private val BarLineColor = Color(0xFF181A1F)
-private val NoteCompleted = Color(0xFF9AA2AE)
-private val NoteExpected = Color(0xFF1D6FE0)
-private val NoteCorrect = Color(0xFF1E9E5A)
-private val NoteWrong = Color(0xFFD93838)
-private val PlayheadBg = Color(0x181D6FE0)
-private val LoopPendingFill = Color(0x2BE6A817)
-private val LoopPendingBorder = Color(0xFFC98A00)
-private val LoopActiveFill = Color(0x181E9E5A)
-private val LoopActiveBorder = Color(0xFF1E9E5A)
+private val LightSheetPalette = SheetMusicPalette(
+    background = Color(0xFFFAF8F3),
+    ink = Color(0xFF181A1F),
+    staffLine = Color(0xFF2D3138),
+    barLine = Color(0xFF181A1F),
+    label = Color(0xFF5C626E),
+    dynamics = Color(0xFF22262E),
+    fingeringDefault = Color(0xFF2A2E36),
+    pedal = Color(0xFF242830),
+    noteCompleted = Color(0xFF9AA2AE),
+    noteExpected = Color(0xFF1D6FE0),
+    noteCorrect = Color(0xFF1E9E5A),
+    noteWrong = Color(0xFFD93838),
+    playheadBg = Color(0x181D6FE0),
+    loopPendingFill = Color(0x2BE6A817),
+    loopPendingBorder = Color(0xFFC98A00),
+    loopActiveFill = Color(0x181E9E5A),
+    loopActiveBorder = Color(0xFF1E9E5A),
+)
+
+// Low-glare dark slate music-stand palette for dim rooms
+private val DarkSheetPalette = SheetMusicPalette(
+    background = Color(0xFF141820),
+    ink = Color(0xFFECEFF4),
+    staffLine = Color(0xFF6B7485),
+    barLine = Color(0xFFB8C0CE),
+    label = Color(0xFF9AA3B2),
+    dynamics = Color(0xFFD8DEE9),
+    fingeringDefault = Color(0xFFC8D0DE),
+    pedal = Color(0xFFD0D6E2),
+    noteCompleted = Color(0xFF5D6676),
+    noteExpected = Color(0xFF66B2FF),
+    noteCorrect = Color(0xFF4CD68A),
+    noteWrong = Color(0xFFFF6B6B),
+    playheadBg = Color(0x2866B2FF),
+    loopPendingFill = Color(0x30F0C35E),
+    loopPendingBorder = Color(0xFFF0C35E),
+    loopActiveFill = Color(0x224CD68A),
+    loopActiveBorder = Color(0xFF4CD68A),
+)
 
 // Bravura SMuFL codepoints
 private object Smufl {
@@ -117,14 +164,16 @@ fun SheetMusicView(
     snapshot: PracticeSnapshot,
     modifier: Modifier = Modifier,
     measuresPerSystem: Int = 4,
+    darkSheet: Boolean = false,
     isSelectingLoop: Boolean = false,
     pendingLoopRange: IntRange? = null,
     activeLoopRange: IntRange? = null,
     onMeasureTapped: ((Int) -> Unit)? = null,
     onNoteLongPressed: ((dev.daz.pianotrainer.score.NoteEvent) -> Unit)? = null,
 ) {
+    val palette = if (darkSheet) DarkSheetPalette else LightSheetPalette
     if (steps.isEmpty()) {
-        Box(modifier = modifier.fillMaxSize().background(PaperBg))
+        Box(modifier = modifier.fillMaxSize().background(palette.background))
         return
     }
 
@@ -161,22 +210,22 @@ fun SheetMusicView(
         }
     }
 
-    val labelPaint = remember {
+    val labelPaint = remember(palette) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(92, 98, 110)
+            color = palette.label.toArgb()
             typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         }
     }
-    val timeSigPaint = remember {
+    val timeSigPaint = remember(palette) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(24, 26, 31)
+            color = palette.ink.toArgb()
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         }
     }
-    val musicPaint = remember(bravuraTypeface) {
+    val musicPaint = remember(bravuraTypeface, palette) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(24, 26, 31)
+            color = palette.ink.toArgb()
             textAlign = Paint.Align.CENTER
             if (bravuraTypeface != null) typeface = bravuraTypeface
         }
@@ -193,9 +242,9 @@ fun SheetMusicView(
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         }
     }
-    val dynamicsPaint = remember {
+    val dynamicsPaint = remember(palette) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(34, 38, 46)
+            color = palette.dynamics.toArgb()
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
         }
@@ -205,7 +254,7 @@ fun SheetMusicView(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(PaperBg),
+            .background(palette.background),
         contentPadding = PaddingValues(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -224,6 +273,7 @@ fun SheetMusicView(
                 measureStartByNum = measureStartByNum,
                 activeIdx = activeIdx,
                 snapshot = snapshot,
+                palette = palette,
                 hasBravura = bravuraTypeface != null,
                 isSelectingLoop = isSelectingLoop,
                 pendingLoopRange = pendingLoopRange,
@@ -253,6 +303,7 @@ private fun GrandStaffSystemRow(
     measureStartByNum: Map<Int, Long>,
     activeIdx: Int,
     snapshot: PracticeSnapshot,
+    palette: SheetMusicPalette,
     hasBravura: Boolean,
     isSelectingLoop: Boolean,
     pendingLoopRange: IntRange?,
@@ -291,7 +342,7 @@ private fun GrandStaffSystemRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(rowHeightDp)
-            .background(PaperBg)
+            .background(palette.background)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { offset ->
@@ -345,17 +396,17 @@ private fun GrandStaffSystemRow(
         }
 
         // Left brace bar, right ending bar, and 5 lines for treble & bass staves.
-        drawLine(BarLineColor, Offset(leftMargin, trebleTopY), Offset(leftMargin, bassTopY + staffHeight), strokeWidth = 4.5f)
-        drawLine(BarLineColor, Offset(rightMargin, trebleTopY), Offset(rightMargin, bassTopY + staffHeight), strokeWidth = 2.4f)
+        drawLine(palette.barLine, Offset(leftMargin, trebleTopY), Offset(leftMargin, bassTopY + staffHeight), strokeWidth = 4.5f)
+        drawLine(palette.barLine, Offset(rightMargin, trebleTopY), Offset(rightMargin, bassTopY + staffHeight), strokeWidth = 2.4f)
         for (line in 0..4) {
             val ty = trebleTopY + line * staffSpacing
             val by = bassTopY + line * staffSpacing
-            drawLine(StaffLineColor, Offset(leftMargin, ty), Offset(rightMargin, ty), strokeWidth = 1.5f)
-            drawLine(StaffLineColor, Offset(leftMargin, by), Offset(rightMargin, by), strokeWidth = 1.5f)
+            drawLine(palette.staffLine, Offset(leftMargin, ty), Offset(rightMargin, ty), strokeWidth = 1.5f)
+            drawLine(palette.staffLine, Offset(leftMargin, by), Offset(rightMargin, by), strokeWidth = 1.5f)
         }
 
         // Clefs (Bravura SMuFL glyphs sit on exact musical baselines: G4 line = index 3, F3 line = index 1)
-        musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
+        musicPaint.color = palette.ink.toArgb()
         if (hasBravura) {
             musicPaint.textSize = staffSpacing * 4.0f
             drawContext.canvas.nativeCanvas.drawText(
@@ -451,11 +502,11 @@ private fun GrandStaffSystemRow(
             val isPendingBar = isSelectingLoop && pendingLoopRange != null && mNum in pendingLoopRange
             val isActiveLoopBar = !isSelectingLoop && activeLoopRange != null && mNum in activeLoopRange
             if (isPendingBar) {
-                drawRect(color = LoopPendingFill, topLeft = mRect.topLeft, size = mRect.size)
-                drawRect(color = LoopPendingBorder, topLeft = mRect.topLeft, size = mRect.size, style = Stroke(width = 3f))
+                drawRect(color = palette.loopPendingFill, topLeft = mRect.topLeft, size = mRect.size)
+                drawRect(color = palette.loopPendingBorder, topLeft = mRect.topLeft, size = mRect.size, style = Stroke(width = 3f))
             } else if (isActiveLoopBar) {
-                drawRect(color = LoopActiveFill, topLeft = mRect.topLeft, size = mRect.size)
-                drawRect(color = LoopActiveBorder.copy(alpha = 0.65f), topLeft = mRect.topLeft, size = mRect.size, style = Stroke(width = 2f))
+                drawRect(color = palette.loopActiveFill, topLeft = mRect.topLeft, size = mRect.size)
+                drawRect(color = palette.loopActiveBorder.copy(alpha = 0.65f), topLeft = mRect.topLeft, size = mRect.size, style = Stroke(width = 2f))
             }
 
             // Measure number
@@ -464,7 +515,7 @@ private fun GrandStaffSystemRow(
 
             // Barline at end of measure
             drawLine(
-                color = BarLineColor,
+                color = palette.barLine,
                 start = Offset(mEndX, trebleTopY),
                 end = Offset(mEndX, bassTopY + staffHeight),
                 strokeWidth = if (mNum == lastMeasureNumber) 3.8f else 1.8f,
@@ -502,11 +553,11 @@ private fun GrandStaffSystemRow(
             fun drawWholeMeasureRest(topY: Float, alpha: Float = 1f) {
                 if (hasBravura) {
                     musicPaint.textSize = staffSpacing * 3.9f
-                    musicPaint.color = android.graphics.Color.argb((alpha * 255).toInt(), 24, 26, 31)
+                    musicPaint.color = palette.ink.copy(alpha = alpha).toArgb()
                     drawContext.canvas.nativeCanvas.drawText(Smufl.REST_WHOLE, midX, topY + staffSpacing, musicPaint)
-                    musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
+                    musicPaint.color = palette.ink.toArgb()
                 } else {
-                    drawRect(InkColor.copy(alpha = alpha), Offset(midX - staffSpacing * 0.58f, topY + staffSpacing), Size(staffSpacing * 1.15f, staffSpacing * 0.46f))
+                    drawRect(palette.ink.copy(alpha = alpha), Offset(midX - staffSpacing * 0.58f, topY + staffSpacing), Size(staffSpacing * 1.15f, staffSpacing * 0.46f))
                 }
             }
 
@@ -537,14 +588,14 @@ private fun GrandStaffSystemRow(
                 labelPaint.textSize = (staffSpacing * 1.15f).coerceIn(14f, 20f)
                 drawContext.canvas.nativeCanvas.drawText("8va", noteAreaStart + staffSpacing * 0.2f, bracketY + staffSpacing * 0.35f, labelPaint)
                 drawLine(
-                    color = StaffLineColor.copy(alpha = 0.78f),
+                    color = palette.staffLine.copy(alpha = 0.78f),
                     start = Offset(noteAreaStart + staffSpacing * 1.85f, bracketY),
                     end = Offset(mEndX - staffSpacing * 0.5f, bracketY),
                     strokeWidth = 1.6f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
                 )
                 drawLine(
-                    color = StaffLineColor.copy(alpha = 0.78f),
+                    color = palette.staffLine.copy(alpha = 0.78f),
                     start = Offset(mEndX - staffSpacing * 0.5f, bracketY),
                     end = Offset(mEndX - staffSpacing * 0.5f, bracketY + staffSpacing * 0.7f),
                     strokeWidth = 1.6f,
@@ -555,14 +606,14 @@ private fun GrandStaffSystemRow(
                 labelPaint.textSize = (staffSpacing * 1.15f).coerceIn(14f, 20f)
                 drawContext.canvas.nativeCanvas.drawText("8vb", noteAreaStart + staffSpacing * 0.2f, bracketY + staffSpacing * 0.35f, labelPaint)
                 drawLine(
-                    color = StaffLineColor.copy(alpha = 0.78f),
+                    color = palette.staffLine.copy(alpha = 0.78f),
                     start = Offset(noteAreaStart + staffSpacing * 1.85f, bracketY),
                     end = Offset(mEndX - staffSpacing * 0.5f, bracketY),
                     strokeWidth = 1.6f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
                 )
                 drawLine(
-                    color = StaffLineColor.copy(alpha = 0.78f),
+                    color = palette.staffLine.copy(alpha = 0.78f),
                     start = Offset(mEndX - staffSpacing * 0.5f, bracketY),
                     end = Offset(mEndX - staffSpacing * 0.5f, bracketY - staffSpacing * 0.7f),
                     strokeWidth = 1.6f,
@@ -582,7 +633,7 @@ private fun GrandStaffSystemRow(
                 if (isActive) {
                     val cursorW = (innerW / measureSteps.size.coerceAtLeast(2)).coerceIn(staffSpacing * 1.8f, staffSpacing * 3.0f)
                     drawRect(
-                        color = PlayheadBg,
+                        color = palette.playheadBg,
                         topLeft = Offset(x - cursorW / 2f, trebleTopY - staffSpacing * 0.9f),
                         size = Size(cursorW, grandHeight + staffSpacing * 1.8f),
                     )
@@ -611,10 +662,10 @@ private fun GrandStaffSystemRow(
                     val y = yForDiatonic(drawDiatonic, note.clef)
                     noteHitTargets.add(NoteHitTarget(note.event, Offset(x, y), radius = staffSpacing * 2.2f))
                     val color = when {
-                        stepPos < activeIdx || snapshot.isComplete -> NoteCompleted
-                        isActive && note.event.pitch in snapshot.matchedPitches -> NoteCorrect
-                        isActive -> NoteExpected
-                        else -> InkColor
+                        stepPos < activeIdx || snapshot.isComplete -> palette.noteCompleted
+                        isActive && note.event.pitch in snapshot.matchedPitches -> palette.noteCorrect
+                        isActive -> palette.noteExpected
+                        else -> palette.ink
                     }
 
                     val shape = NoteDurationClassifier.classify(note.event.durationTicks, tpq)
@@ -624,7 +675,7 @@ private fun GrandStaffSystemRow(
                     for (lPos in ledgers) {
                         val ly = yForDiatonic(lPos, note.clef)
                         drawLine(
-                            color = if (isActive) color else StaffLineColor,
+                            color = if (isActive) color else palette.staffLine,
                             start = Offset(x - noteRx * 1.55f, ly),
                             end = Offset(x + noteRx * 1.55f, ly),
                             strokeWidth = 1.9f,
@@ -649,6 +700,7 @@ private fun GrandStaffSystemRow(
                         rx = if (shape.isHollow) noteRx * 1.08f else noteRx,
                         ry = noteRy,
                         color = color,
+                        hollowFill = palette.background,
                         hollow = shape.isHollow,
                         tilted = shape.hasStem,
                     )
@@ -718,9 +770,9 @@ private fun GrandStaffSystemRow(
 
                 fingeringPaint.textSize = (staffSpacing * 1.15f).coerceIn(14f, 21f)
                 fingeringPaint.color = when {
-                    isActive -> android.graphics.Color.rgb(29, 111, 224)
-                    stepPos < activeIdx || snapshot.isComplete -> android.graphics.Color.rgb(154, 162, 174)
-                    else -> android.graphics.Color.rgb(42, 46, 54)
+                    isActive -> palette.noteExpected.toArgb()
+                    stepPos < activeIdx || snapshot.isComplete -> palette.noteCompleted.toArgb()
+                    else -> palette.fingeringDefault.toArgb()
                 }
 
                 val trebleTopNoteY = trebleFingerings.firstOrNull()
@@ -761,12 +813,12 @@ private fun GrandStaffSystemRow(
                     }
                     val gapTicks = (measureSteps.getOrNull(localIdx + 1)?.startTick ?: (mStartTick + tpq * mTimeSig.numerator.toLong())) - step.startTick
                     val restDuration = NoteDurationClassifier.classify(gapTicks.coerceAtLeast(1L), tpq).duration
-                    val restColor = if (isActive) NoteExpected.copy(alpha = 0.72f) else InkColor.copy(alpha = 0.58f)
+                    val restColor = if (isActive) palette.noteExpected.copy(alpha = 0.72f) else palette.ink.copy(alpha = 0.58f)
                     if (!sustainingTreble && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.TREBLE } }) {
-                        drawInlineRest(trebleTopY, staffSpacing, x, hasBravura, musicPaint, restColor, restDuration)
+                        drawInlineRest(trebleTopY, staffSpacing, x, hasBravura, musicPaint, restColor, palette.ink, restDuration)
                     }
                     if (!sustainingBass && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.BASS } }) {
-                        drawInlineRest(bassTopY, staffSpacing, x, hasBravura, musicPaint, restColor, restDuration)
+                        drawInlineRest(bassTopY, staffSpacing, x, hasBravura, musicPaint, restColor, palette.ink, restDuration)
                     }
                 }
 
@@ -779,9 +831,9 @@ private fun GrandStaffSystemRow(
                         val ledgers = NotationMapper.ledgerLinePositions(spelled.diatonicIndex, wrongClef)
                         for (lPos in ledgers) {
                             val ly = yForDiatonic(lPos, wrongClef)
-                            drawLine(NoteWrong.copy(alpha = 0.85f), Offset(x - noteRx * 1.55f, ly), Offset(x + noteRx * 1.55f, ly), strokeWidth = 1.9f)
+                            drawLine(palette.noteWrong.copy(alpha = 0.85f), Offset(x - noteRx * 1.55f, ly), Offset(x + noteRx * 1.55f, ly), strokeWidth = 1.9f)
                         }
-                        drawNotehead(center = Offset(x, wy), rx = noteRx, ry = noteRy, color = NoteWrong, hollow = false, tilted = true)
+                        drawNotehead(center = Offset(x, wy), rx = noteRx, ry = noteRy, color = palette.noteWrong, hollowFill = palette.background, hollow = false, tilted = true)
                     }
                 }
             }
@@ -809,9 +861,9 @@ private fun GrandStaffSystemRow(
                     val slope = rawSlope.coerceIn(-0.22f, 0.22f)
                     val beamThickness = (staffSpacing * 0.34f).coerceIn(4f, 7f)
                     val beamColor = when {
-                        sorted.any { it.stepIndex == activeIdx && !snapshot.isComplete } -> NoteExpected
-                        sorted.all { it.stepIndex < activeIdx || snapshot.isComplete } -> NoteCompleted
-                        else -> InkColor
+                        sorted.any { it.stepIndex == activeIdx && !snapshot.isComplete } -> palette.noteExpected
+                        sorted.all { it.stepIndex < activeIdx || snapshot.isComplete } -> palette.noteCompleted
+                        else -> palette.ink
                     }
 
                     fun beamYAt(px: Float): Float = beamYStart + (px - first.x) * slope
@@ -868,7 +920,7 @@ private fun GrandStaffSystemRow(
                             c.y + dir * noteRy * 0.9f,
                         )
                     }
-                    drawPath(arc, color = InkColor.copy(alpha = 0.72f), style = Stroke(width = 2.0f))
+                    drawPath(arc, color = palette.ink.copy(alpha = 0.72f), style = Stroke(width = 2.0f))
                 }
                 if (c.slurStart) {
                     activeSlurStart = c
@@ -883,7 +935,7 @@ private fun GrandStaffSystemRow(
                         moveTo(s.x, s.y + dir * staffSpacing * 0.65f)
                         quadraticTo(midX, midY, c.x, c.y + dir * staffSpacing * 0.65f)
                     }
-                    drawPath(arc, color = InkColor.copy(alpha = 0.75f), style = Stroke(width = 2.2f))
+                    drawPath(arc, color = palette.ink.copy(alpha = 0.75f), style = Stroke(width = 2.2f))
                     activeSlurStart = null
                 }
             }
@@ -901,17 +953,17 @@ private fun GrandStaffSystemRow(
             val ex = if (hp.endTick > sysEndTick) (headerX + sysMeasures.size * measureWidth) else (tickToSystemX(hp.endTick) ?: continue)
             if (ex - sx < 10f) continue
             if (hp.isCrescendo) {
-                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY), Offset(ex, wedgeY - wedgeHalfH), strokeWidth = 2.0f)
-                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY), Offset(ex, wedgeY + wedgeHalfH), strokeWidth = 2.0f)
+                drawLine(palette.ink.copy(alpha = 0.85f), Offset(sx, wedgeY), Offset(ex, wedgeY - wedgeHalfH), strokeWidth = 2.0f)
+                drawLine(palette.ink.copy(alpha = 0.85f), Offset(sx, wedgeY), Offset(ex, wedgeY + wedgeHalfH), strokeWidth = 2.0f)
             } else {
-                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY - wedgeHalfH), Offset(ex, wedgeY), strokeWidth = 2.0f)
-                drawLine(InkColor.copy(alpha = 0.85f), Offset(sx, wedgeY + wedgeHalfH), Offset(ex, wedgeY), strokeWidth = 2.0f)
+                drawLine(palette.ink.copy(alpha = 0.85f), Offset(sx, wedgeY - wedgeHalfH), Offset(ex, wedgeY), strokeWidth = 2.0f)
+                drawLine(palette.ink.copy(alpha = 0.85f), Offset(sx, wedgeY + wedgeHalfH), Offset(ex, wedgeY), strokeWidth = 2.0f)
             }
         }
 
         // Draw sustain pedal markings ("Ped." / release asterisk "*") below the bass staff.
         if (score.pedalMarkings.isNotEmpty()) {
-            musicPaint.color = android.graphics.Color.rgb(36, 40, 48)
+            musicPaint.color = palette.pedal.toArgb()
             musicPaint.textSize = if (hasBravura) staffSpacing * 3.1f else staffSpacing * 1.45f
             for (pm in score.pedalMarkings) {
                 if (pm.tick < sysStartTick || pm.tick >= sysEndTick) continue
@@ -919,7 +971,7 @@ private fun GrandStaffSystemRow(
                 val glyph = if (pm.isDown) pedalDownGlyph else pedalUpGlyph
                 drawContext.canvas.nativeCanvas.drawText(glyph, px, pedalY.coerceAtMost(h - staffSpacing * 0.4f), musicPaint)
             }
-            musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
+            musicPaint.color = palette.ink.toArgb()
         }
     }
 }
@@ -931,6 +983,7 @@ private fun DrawScope.drawInlineRest(
     hasBravura: Boolean,
     musicPaint: Paint,
     color: Color,
+    restoreInk: Color,
     duration: NoteVisualDuration,
 ) {
     if (hasBravura) {
@@ -949,7 +1002,7 @@ private fun DrawScope.drawInlineRest(
         musicPaint.textSize = staffSpacing * 3.9f
         musicPaint.color = color.toArgb()
         drawContext.canvas.nativeCanvas.drawText(glyph, x, baseline, musicPaint)
-        musicPaint.color = android.graphics.Color.rgb(24, 26, 31)
+        musicPaint.color = restoreInk.toArgb()
     } else {
         val restW = staffSpacing * 0.72f
         val restH = staffSpacing * 0.34f
@@ -969,13 +1022,14 @@ private fun DrawScope.drawNotehead(
     rx: Float,
     ry: Float,
     color: Color,
+    hollowFill: Color,
     hollow: Boolean,
     tilted: Boolean,
 ) {
     val angle = if (tilted) -18f else 0f
     rotate(degrees = angle, pivot = center) {
         if (hollow) {
-            drawOval(color = PaperBg, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2f, ry * 2f))
+            drawOval(color = hollowFill, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2f, ry * 2f))
             drawOval(color = color, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2f, ry * 2f), style = Stroke(width = 2.8f))
         } else {
             drawOval(color = color, topLeft = Offset(center.x - rx, center.y - ry), size = Size(rx * 2f, ry * 2f))

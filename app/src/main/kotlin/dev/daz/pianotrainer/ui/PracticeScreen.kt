@@ -59,6 +59,8 @@ fun PracticeScreen(
     initialPrefs: SavedScorePrefs,
     onSavePrefs: (SavedScorePrefs) -> Unit,
     onRenameScore: (String) -> Unit = {},
+    darkSheetMusic: Boolean = false,
+    onToggleDarkSheetMusic: () -> Unit = {},
     midiManager: MidiConnectionManager,
     onBackToLibrary: () -> Unit,
     onOpenMidiSheet: () -> Unit,
@@ -464,6 +466,7 @@ fun PracticeScreen(
                 prepared = prepared,
                 steps = displaySteps,
                 snapshot = snapshot.copy(stepIndex = displayIdx),
+                darkSheet = darkSheetMusic,
                 isSelectingLoop = isSelectingLoop,
                 pendingLoopRange = pendingLoopRange,
                 activeLoopRange = activeLoopRange,
@@ -475,7 +478,11 @@ fun PracticeScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .border(
                         width = if (isSelectingLoop) 2.dp else 1.dp,
-                        color = if (isSelectingLoop) Color(0xFFC98A00) else Color(0xFFD6D1C7),
+                        color = when {
+                            isSelectingLoop -> Color(0xFFC98A00)
+                            darkSheetMusic -> Color(0xFF2B3240)
+                            else -> Color(0xFFD6D1C7)
+                        },
                         shape = RoundedCornerShape(14.dp),
                     ),
             )
@@ -506,6 +513,7 @@ fun PracticeScreen(
             tempoMode = tempoMode,
             tempoPercent = tempoPercent,
             simpleMode = simpleMode,
+            darkSheetMusic = darkSheetMusic,
             autoFingering = autoFingering,
             onHandFilterChange = { option ->
                 handFilter = option
@@ -525,6 +533,7 @@ fun PracticeScreen(
                 simpleMode = next
                 globalPrefs.saveSimpleMode(next)
             },
+            onToggleDarkSheetMusic = onToggleDarkSheetMusic,
             onToggleAutoFingering = { autoFingering = !autoFingering },
             onOpenTracks = { showTracksSheet = true },
             onOpenInsights = { showInsightsSheet = true },

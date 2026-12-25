@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
                         .getOrDefault(ThemePalette.SLATE),
                 )
             }
+            var darkSheetMusic by remember { mutableStateOf(prefsRepository.loadDarkSheetMusic()) }
 
             fun updateFolders(newState: FolderState) {
                 folderState = newState
@@ -194,6 +195,12 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         midiManager = midiManager,
+                        darkSheetMusic = darkSheetMusic,
+                        onToggleDarkSheetMusic = {
+                            val next = !darkSheetMusic
+                            darkSheetMusic = next
+                            prefsRepository.saveDarkSheetMusic(next)
+                        },
                         onBackToLibrary = { activeScore = null },
                         onOpenMidiSheet = { showMidiSheet = true },
                     )
@@ -210,6 +217,7 @@ class MainActivity : ComponentActivity() {
                     ThemeSheet(
                         themeMode = themeMode,
                         themePalette = themePalette,
+                        darkSheetMusic = darkSheetMusic,
                         onThemeModeChange = { next ->
                             themeMode = next
                             prefsRepository.saveThemeMode(next.name)
@@ -217,6 +225,10 @@ class MainActivity : ComponentActivity() {
                         onThemePaletteChange = { next ->
                             themePalette = next
                             prefsRepository.saveThemePalette(next.name)
+                        },
+                        onDarkSheetMusicChange = { next ->
+                            darkSheetMusic = next
+                            prefsRepository.saveDarkSheetMusic(next)
                         },
                         onDismiss = { showThemeSheet = false },
                     )

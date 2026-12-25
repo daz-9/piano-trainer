@@ -35,10 +35,12 @@ fun PracticeToolsSheet(
     tempoMode: Boolean,
     tempoPercent: Int,
     simpleMode: Boolean,
+    darkSheetMusic: Boolean,
     autoFingering: Boolean,
     onHandFilterChange: (PracticeHandFilter) -> Unit,
     onToggleTempoMode: () -> Unit,
     onToggleSimpleMode: () -> Unit,
+    onToggleDarkSheetMusic: () -> Unit,
     onToggleAutoFingering: () -> Unit,
     onOpenTracks: () -> Unit,
     onOpenInsights: () -> Unit,
@@ -132,6 +134,11 @@ fun PracticeToolsSheet(
                         selected = simpleMode,
                         onClick = { if (!simpleMode) onToggleSimpleMode() },
                         label = { Text("Simple Mode (Sheet Only)") },
+                    )
+                    FilterChip(
+                        selected = darkSheetMusic,
+                        onClick = onToggleDarkSheetMusic,
+                        label = { Text("Dark Sheet") },
                     )
                     FilterChip(
                         selected = autoFingering,

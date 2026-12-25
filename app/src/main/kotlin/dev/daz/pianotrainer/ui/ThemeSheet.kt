@@ -34,8 +34,10 @@ import androidx.compose.ui.unit.dp
 fun ThemeSheet(
     themeMode: ThemeMode,
     themePalette: ThemePalette,
+    darkSheetMusic: Boolean,
     onThemeModeChange: (ThemeMode) -> Unit,
     onThemePaletteChange: (ThemePalette) -> Unit,
+    onDarkSheetMusicChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(
@@ -142,11 +144,27 @@ fun ThemeSheet(
                 }
             }
 
-            Text(
-                text = "Sheet music always stays on crisp white paper for readability.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Sheet Music",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(
+                        selected = !darkSheetMusic,
+                        onClick = { onDarkSheetMusicChange(false) },
+                        shape = RoundedCornerShape(16.dp),
+                        label = { Text("White Paper") },
+                    )
+                    FilterChip(
+                        selected = darkSheetMusic,
+                        onClick = { onDarkSheetMusicChange(true) },
+                        shape = RoundedCornerShape(16.dp),
+                        label = { Text("Dark Slate") },
+                    )
+                }
+            }
         }
     }
 }

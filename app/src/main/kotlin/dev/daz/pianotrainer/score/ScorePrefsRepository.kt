@@ -73,6 +73,12 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putString("global:theme_palette", paletteName).apply()
     }
 
+    fun loadDarkSheetMusic(): Boolean = prefs.getBoolean("global:dark_sheet_music", false)
+
+    fun saveDarkSheetMusic(enabled: Boolean) {
+        prefs.edit().putBoolean("global:dark_sheet_music", enabled).apply()
+    }
+
     fun loadTitleOverride(scoreId: String): String? =
         prefs.getString("title:$scoreId", null)?.trim()?.takeIf { it.isNotEmpty() }
 
