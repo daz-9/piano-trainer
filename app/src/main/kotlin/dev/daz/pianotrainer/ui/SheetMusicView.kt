@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -237,18 +239,17 @@ private fun GrandStaffSystemRow(
     dynamicsPaint: Paint,
 ) {
     val measureHitBoxes = remember { mutableListOf<Pair<Int, Rect>>() }
+    val currentOnMeasureTapped by rememberUpdatedState(onMeasureTapped)
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(216.dp)
             .background(PaperBg)
-            .pointerInput(onMeasureTapped) {
-                if (onMeasureTapped != null) {
-                    detectTapGestures { offset ->
-                        val hit = measureHitBoxes.firstOrNull { (_, rect) -> rect.contains(offset) }
-                        if (hit != null) onMeasureTapped(hit.first)
-                    }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val hit = measureHitBoxes.firstOrNull { (_, rect) -> rect.contains(offset) }
+                    if (hit != null) currentOnMeasureTapped?.invoke(hit.first)
                 }
             },
     ) {
