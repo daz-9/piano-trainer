@@ -17,7 +17,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -97,6 +99,8 @@ fun PracticeScreen(
     val globalPrefs = remember(context) { ScorePrefsRepository(context) }
     var simpleMode by remember { mutableStateOf(globalPrefs.loadSimpleMode()) }
     var autoFingering by remember(scoreId) { mutableStateOf(false) }
+    var fingeringOverrides by remember(scoreId) { mutableStateOf(globalPrefs.loadFingeringOverrides(scoreId)) }
+    var editingFingeringNote by remember(scoreId) { mutableStateOf<dev.daz.pianotrainer.score.NoteEvent?>(null) }
     var beatPulseOn by remember { mutableStateOf(false) }
     val recorder = remember { MidiRecorder() }
     var isRecording by remember { mutableStateOf(false) }
@@ -478,15 +482,19 @@ fun PracticeScreen(
             }
 
             // Grand-staff sheet music stage (keep full stationary page even when repeating one bar)
-            val displaySteps = remember(engine, handFilter, autoFingeringOverlay) {
+            val displaySteps = remember(engine, handFilter, autoFingeringOverlay, fingeringOverrides) {
                 val base = engine.allHandSteps()
-                if (autoFingeringOverlay.isEmpty()) {
+                if (autoFingeringOverlay.isEmpty() && fingeringOverrides.isEmpty()) {
                     base
                 } else {
                     base.map { step ->
                         step.copy(
                             notes = step.notes.map { sn ->
-                                if (sn.event.fingering != null) {
+                                val overrideKey = "${sn.event.trackIndex}:${sn.event.startTick}:${sn.event.pitch}"
+                                val overrideF = fingeringOverrides[overrideKey]
+                                if (overrideF != null) {
+                                    sn.copy(event = sn.event.copy(fingering = overrideF))
+                                } else if (sn.event.fingering != null) {
                                     sn
                                 } else {
                                     val f = autoFingeringOverlay[
@@ -511,6 +519,7 @@ fun PracticeScreen(
                 pendingLoopRange = pendingLoopRange,
                 activeLoopRange = activeLoopRange,
                 onMeasureTapped = ::handleMeasureTap,
+                onNoteLongPressed = { noteEvent -> editingFingeringNote = noteEvent },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -711,6 +720,7 @@ fun PracticeScreen(
         RecordingsSheet(
             recordings = recordings,
             statusMessage = recordingStatus,
+            onLoadBytes = { rec -> recordingRepository.loadRecordingBytes(rec.id) },
             onRename = { rec, newName ->
                 coroutineScope.launch {
                     val res = withContext(Dispatchers.IO) { recordingRepository.renameRecording(rec.id, newName) }
@@ -736,6 +746,61 @@ fun PracticeScreen(
                 }
             },
             onDismiss = { showRecordingsSheet = false },
+        )
+    }
+
+    editingFingeringNote?.let { note ->
+        val overrideKey = "${note.trackIndex}:${note.startTick}:${note.pitch}"
+        val currentOverride = fingeringOverrides[overrideKey] ?: note.fingering
+        AlertDialog(
+            onDismissRequest = { editingFingeringNote = null },
+            containerColor = Color(0xFF1A1F28),
+            titleContentColor = Color(0xFFF3F5F8),
+            textContentColor = Color(0xFFD6DAE2),
+            title = { Text("Edit Fingering · ${MidiConstants.noteName(note.pitch)}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Tip: Long-press any note on the sheet to set or clear its finger number.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF9AA3B2),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (f in 1..5) {
+                            FilterChip(
+                                selected = currentOverride == f,
+                                onClick = {
+                                    val updated = fingeringOverrides + (overrideKey to f)
+                                    fingeringOverrides = updated
+                                    globalPrefs.saveFingeringOverrides(scoreId, updated)
+                                    editingFingeringNote = null
+                                },
+                                label = { Text(f.toString(), fontWeight = FontWeight.Bold) },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val updated = fingeringOverrides - overrideKey
+                        fingeringOverrides = updated
+                        globalPrefs.saveFingeringOverrides(scoreId, updated)
+                        editingFingeringNote = null
+                    },
+                ) {
+                    Text("Clear", color = Color(0xFFE08C8C))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingFingeringNote = null }) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 }

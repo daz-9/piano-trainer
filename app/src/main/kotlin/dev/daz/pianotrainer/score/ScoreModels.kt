@@ -24,6 +24,9 @@ data class NoteEvent(
     val channel: Int,
     val trackIndex: Int,
     val fingering: Int? = null,
+    val tieStart: Boolean = false,
+    val slurStart: Boolean = false,
+    val slurEnd: Boolean = false,
 ) {
     val endTick: Long get() = startTick + durationTicks
     val endMs: Double get() = startMs + durationMs

@@ -128,7 +128,10 @@ data class SystemVerticalLayout(
         private const val MIN_MID_SP = 4.6f
         private const val MIN_BOTTOM_SP = 3.0f
 
-        fun compute(systemSteps: List<PracticeStep>): SystemVerticalLayout {
+        fun compute(
+            systemSteps: List<PracticeStep>,
+            octavaByMeasure: Map<Pair<Int, StaffClef>, Int> = emptyMap(),
+        ): SystemVerticalLayout {
             var trebleMax = NotationMapper.TREBLE_TOP_LINE
             var trebleMin = NotationMapper.TREBLE_BOTTOM_LINE
             var bassMax = NotationMapper.BASS_TOP_LINE
@@ -136,7 +139,8 @@ data class SystemVerticalLayout(
 
             for (step in systemSteps) {
                 for (note in step.notes) {
-                    val d = note.spelled.diatonicIndex
+                    val shift = octavaByMeasure[step.measureNumber to note.clef] ?: 0
+                    val d = note.spelled.diatonicIndex + shift
                     if (note.clef == StaffClef.TREBLE) {
                         if (d > trebleMax) trebleMax = d
                         if (d < trebleMin) trebleMin = d
@@ -147,7 +151,7 @@ data class SystemVerticalLayout(
                 }
             }
 
-            // Extra 3.0 spaces above/below outermost note accommodates ledger lines, stems/beams, and fingering.
+            // Extra 3.0 spaces above/below outermost note accommodates ledger lines, stems/beams, 8va/8vb, and fingering.
             val aboveTrebleSp = ((trebleMax - NotationMapper.TREBLE_TOP_LINE).coerceAtLeast(0)) * 0.5f + 3.0f
             val belowTrebleSp = ((NotationMapper.TREBLE_BOTTOM_LINE - trebleMin).coerceAtLeast(0)) * 0.5f
             val aboveBassSp = ((bassMax - NotationMapper.BASS_TOP_LINE).coerceAtLeast(0)) * 0.5f
@@ -291,6 +295,33 @@ object NotationMapper {
         return lines
     }
 
+    /**
+     * Suggests octave transposition per (measureNumber, clef) in diatonic steps:
+     *  - -7 for treble 8va (draw one octave lower when notes sit >= D6 with none below C5)
+     *  - +7 for bass 8vb (draw one octave higher when notes sit <= B1 with none above E3)
+     *  - 0 otherwise
+     */
+    fun planOctavaShifts(measureSteps: List<PracticeStep>, measureNumber: Int): Map<Pair<Int, StaffClef>, Int> {
+        val result = HashMap<Pair<Int, StaffClef>, Int>()
+        val trebleNotes = measureSteps.flatMap { it.notes }.filter { it.clef == StaffClef.TREBLE }
+        if (trebleNotes.isNotEmpty()) {
+            val maxD = trebleNotes.maxOf { it.spelled.diatonicIndex }
+            val minD = trebleNotes.minOf { it.spelled.diatonicIndex }
+            if (maxD >= 43 && minD >= 35) { // D6+ and nothing below C5
+                result[measureNumber to StaffClef.TREBLE] = -7
+            }
+        }
+        val bassNotes = measureSteps.flatMap { it.notes }.filter { it.clef == StaffClef.BASS }
+        if (bassNotes.isNotEmpty()) {
+            val minD = bassNotes.minOf { it.spelled.diatonicIndex }
+            val maxD = bassNotes.maxOf { it.spelled.diatonicIndex }
+            if (minD <= 13 && maxD <= 23) { // B1- and nothing above E3
+                result[measureNumber to StaffClef.BASS] = 7
+            }
+        }
+        return result
+    }
+
     fun prepare(
         score: Score,
         handAssignments: Map<Int, HandAssignment> = emptyMap(),
@@ -321,9 +352,18 @@ object NotationMapper {
             }
             .toSortedMap()
 
+        // Track active accidentals per (clef, diatonicIndex) inside each measure so
+        // natural signs (♮) and repeat-accidental suppressions follow real engraving rules.
+        var activeMeasureNum = -1
+        val measureAccidentals = HashMap<Pair<StaffClef, Int>, Int>()
+
         val steps = grouped.entries.mapIndexed { index, (tick, notesAtTick) ->
             val keySig = score.keySignatures.lastOrNull { it.tick <= tick } ?: score.initialKeySignature
             val measure = measures.lastOrNull { it.startTick <= tick } ?: measures.first()
+            if (measure.number != activeMeasureNum) {
+                activeMeasureNum = measure.number
+                measureAccidentals.clear()
+            }
             val beatLength = tpq.toDouble() * (4.0 / measure.timeSig.denominator.coerceAtLeast(1))
             val beatInMeasure = ((tick - measure.startTick).toDouble() / beatLength) + 1.0
 
@@ -331,11 +371,20 @@ object NotationMapper {
                 .sortedBy { it.first.pitch }
                 .map { (event, hand) ->
                     val clef = chooseClef(event.pitch, hand)
+                    val base = spellPitch(event.pitch, keySig.sharpsFlats)
+                    val key = clef to base.diatonicIndex
+                    val diatonicLetter = ((base.diatonicIndex % 7) + 7) % 7
+                    val expectedAcc = measureAccidentals[key]
+                        ?: keySignatureAccidental(diatonicLetter, keySig.sharpsFlats)
+                    val showAcc = base.accidental != expectedAcc
+                    if (showAcc) {
+                        measureAccidentals[key] = base.accidental
+                    }
                     StaffNote(
                         event = event,
                         hand = hand,
                         clef = clef,
-                        spelled = spellPitch(event.pitch, keySig.sharpsFlats),
+                        spelled = base.copy(showAccidental = showAcc),
                     )
                 }
 

@@ -74,6 +74,11 @@ class MidiRecordingRepository(context: Context) {
         File(recordingsDir, id).delete()
     }
 
+    fun loadRecordingBytes(id: String): ByteArray? {
+        val file = File(recordingsDir, id)
+        return if (file.exists()) file.readBytes() else null
+    }
+
     fun renameRecording(id: String, newRawName: String): Result<StoredRecording> = runCatching {
         val src = File(recordingsDir, id)
         if (!src.exists()) error("Recording not found")

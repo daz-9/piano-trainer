@@ -21,7 +21,10 @@ object MusicXmlImporter {
         val durationTicks: Long,
         val staff: Int,
         val fingering: Int?,
+        val tieStart: Boolean,
         val tieStop: Boolean,
+        val slurStart: Boolean,
+        val slurEnd: Boolean,
     )
 
     fun import(
@@ -178,7 +181,9 @@ object MusicXmlImporter {
                                     val staffNum = textOfFirst(child, "staff")?.toIntOrNull()
                                         ?: (if (parts.size > 1) partIdx + 1 else if (midiPitch < 60) 2 else 1)
                                     val fingering = extractFingering(child)
+                                    val tieStart = childElements(child, "tie").any { it.getAttribute("type") == "start" }
                                     val tieStop = childElements(child, "tie").any { it.getAttribute("type") == "stop" }
+                                    val (slurStart, slurEnd) = extractSlurFlags(child)
                                     notesByStaff.getOrPut(staffNum) { mutableListOf() }.add(
                                         RawNote(
                                             pitch = midiPitch,
@@ -186,7 +191,10 @@ object MusicXmlImporter {
                                             durationTicks = durTicks,
                                             staff = staffNum,
                                             fingering = fingering,
+                                            tieStart = tieStart,
                                             tieStop = tieStop,
+                                            slurStart = slurStart,
+                                            slurEnd = slurEnd,
                                         ),
                                     )
                                 }
@@ -217,6 +225,9 @@ object MusicXmlImporter {
                     channel = idx,
                     trackIndex = idx,
                     fingering = rn.fingering,
+                    tieStart = rn.tieStart,
+                    slurStart = rn.slurStart,
+                    slurEnd = rn.slurEnd,
                 )
             }
             val hand = if (staffNum >= 2) HandAssignment.LEFT else HandAssignment.RIGHT
@@ -274,6 +285,20 @@ object MusicXmlImporter {
             }
         }
         return null
+    }
+
+    private fun extractSlurFlags(noteEl: Element): Pair<Boolean, Boolean> {
+        var start = false
+        var stop = false
+        for (notationsEl in childElements(noteEl, "notations")) {
+            for (slurEl in childElements(notationsEl, "slur")) {
+                when (slurEl.getAttribute("type")) {
+                    "start" -> start = true
+                    "stop" -> stop = true
+                }
+            }
+        }
+        return start to stop
     }
 
     private fun childElements(parent: Element, tagName: String? = null): List<Element> {

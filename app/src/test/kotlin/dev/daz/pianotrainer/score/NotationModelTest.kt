@@ -142,4 +142,69 @@ class NotationModelTest {
         assertTrue(expanded.bottomHeadroomSp > normal.bottomHeadroomSp)
         assertTrue(expanded.totalHeightSp > normal.totalHeightSp)
     }
+
+    @Test
+    fun tracksMidMeasureAccidentalsAndShowsNaturalSign() {
+        // In C major: F#4 (shows sharp), repeated F#4 (suppressed), F4 (shows natural), next bar F#4 (shows sharp again).
+        val notes = listOf(
+            NoteEvent(66, 80, 0L, 480L, 0.0, 500.0, 0, 0),    // F#4 bar 1
+            NoteEvent(66, 80, 480L, 480L, 500.0, 500.0, 0, 0), // F#4 bar 1 (suppressed)
+            NoteEvent(65, 80, 960L, 480L, 1000.0, 500.0, 0, 0), // F4 bar 1 (natural!)
+            NoteEvent(66, 80, 1920L, 480L, 2000.0, 500.0, 0, 0), // F#4 bar 2 (sharp again)
+        )
+        val score = Score(
+            title = "Accidentals Test",
+            smfFormat = 1,
+            ticksPerQuarter = 480,
+            parts = listOf(ScorePart(0, "RH", setOf(0), false, notes, HandAssignment.RIGHT)),
+            tempoChanges = TempoMap.build(emptyList(), 480),
+            timeSignatures = listOf(TimeSigChange(0L, 4, 4)),
+            keySignatures = listOf(KeySigChange(0L, 0, false)),
+            totalTicks = 2400L,
+            durationMs = 2500.0,
+        )
+        val steps = NotationMapper.prepare(score).steps
+        assertEquals(4, steps.size)
+        // Step 0: F#4 shows sharp
+        assertEquals(1, steps[0].notes[0].spelled.accidental)
+        assertTrue(steps[0].notes[0].spelled.showAccidental)
+        // Step 1: repeated F#4 suppresses sharp
+        assertFalse(steps[1].notes[0].spelled.showAccidental)
+        // Step 2: F4 shows natural cancel
+        assertEquals(0, steps[2].notes[0].spelled.accidental)
+        assertTrue(steps[2].notes[0].spelled.showAccidental)
+        // Step 3: new measure resets state, F#4 shows sharp again
+        assertEquals(1, steps[3].notes[0].spelled.accidental)
+        assertTrue(steps[3].notes[0].spelled.showAccidental)
+    }
+
+    @Test
+    fun plansOctavaShiftsForExtremeRegisters() {
+        val high = StaffNote(
+            event = NoteEvent(95, 80, 0L, 480L, 0.0, 500.0, 0, 0), // B6
+            hand = HandAssignment.RIGHT,
+            clef = StaffClef.TREBLE,
+            spelled = NotationMapper.spellPitch(95, 0),
+        )
+        val low = StaffNote(
+            event = NoteEvent(34, 80, 0L, 480L, 0.0, 500.0, 0, 1), // Bb1
+            hand = HandAssignment.LEFT,
+            clef = StaffClef.BASS,
+            spelled = NotationMapper.spellPitch(34, 0),
+        )
+        val shifts = NotationMapper.planOctavaShifts(
+            listOf(PracticeStep(0, 0L, 1, 1.0, listOf(high, low))),
+            measureNumber = 1,
+        )
+        assertEquals(-7, shifts[1 to StaffClef.TREBLE])
+        assertEquals(7, shifts[1 to StaffClef.BASS])
+
+        val mid = StaffNote(
+            event = NoteEvent(64, 80, 0L, 480L, 0.0, 500.0, 0, 0), // E4
+            hand = HandAssignment.RIGHT,
+            clef = StaffClef.TREBLE,
+            spelled = NotationMapper.spellPitch(64, 0),
+        )
+        assertTrue(NotationMapper.planOctavaShifts(listOf(PracticeStep(0, 0L, 1, 1.0, listOf(mid))), 1).isEmpty())
+    }
 }

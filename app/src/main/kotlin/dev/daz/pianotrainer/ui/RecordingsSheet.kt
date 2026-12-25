@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -25,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +40,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.midi.MidiConstants
 import dev.daz.pianotrainer.midi.StoredRecording
+import dev.daz.pianotrainer.score.MidiFileImporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SaveRecordingDialog(
@@ -102,6 +110,7 @@ fun SaveRecordingDialog(
 fun RecordingsSheet(
     recordings: List<StoredRecording>,
     statusMessage: String?,
+    onLoadBytes: (StoredRecording) -> ByteArray? = { null },
     onRename: (recording: StoredRecording, newName: String) -> Unit,
     onExport: (recording: StoredRecording, destinationUri: android.net.Uri) -> Unit,
     onDelete: (StoredRecording) -> Unit,
@@ -110,6 +119,48 @@ fun RecordingsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var pendingExport by remember { mutableStateOf<StoredRecording?>(null) }
     var renamingRecording by remember { mutableStateOf<StoredRecording?>(null) }
+    var previewRecording by remember { mutableStateOf<StoredRecording?>(null) }
+    var previewActiveNotes by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var previewProgress by remember { mutableStateOf(0f) }
+    var previewElapsedSec by remember { mutableStateOf(0) }
+
+    // Visual MIDI Take preview loop highlighting recorded notes on the 88-key keyboard.
+    LaunchedEffect(previewRecording) {
+        val rec = previewRecording
+        if (rec == null) {
+            previewActiveNotes = emptySet()
+            previewProgress = 0f
+            previewElapsedSec = 0
+            return@LaunchedEffect
+        }
+        val parsed = withContext(Dispatchers.IO) {
+            val bytes = onLoadBytes(rec) ?: return@withContext null
+            runCatching { MidiFileImporter.import(bytes, fallbackTitle = rec.displayName) }.getOrNull()
+        }
+        val allNotes = parsed?.parts?.flatMap { it.notes }.orEmpty()
+        val totalMs = maxOf(parsed?.durationMs ?: 0.0, 1.0)
+        if (allNotes.isEmpty()) {
+            previewRecording = null
+            return@LaunchedEffect
+        }
+        val startWall = System.currentTimeMillis()
+        while (previewRecording?.id == rec.id) {
+            val elapsedMs = (System.currentTimeMillis() - startWall).toDouble()
+            if (elapsedMs > totalMs + 150.0) break
+            val held = allNotes
+                .filter { elapsedMs >= it.startMs && elapsedMs < it.endMs }
+                .map { it.pitch }
+                .toSet()
+            previewActiveNotes = held
+            previewProgress = (elapsedMs / totalMs).toFloat().coerceIn(0f, 1f)
+            previewElapsedSec = (elapsedMs / 1000.0).toInt()
+            delay(33L)
+        }
+        previewActiveNotes = emptySet()
+        previewProgress = 0f
+        previewElapsedSec = 0
+        if (previewRecording?.id == rec.id) previewRecording = null
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("audio/midi"),
@@ -146,6 +197,66 @@ fun RecordingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (statusMessage != null) Color(0xFF9BE7B7) else Color(0xFF9AA3B2),
                 )
+            }
+
+            if (previewRecording != null) {
+                val activeRec = previewRecording!!
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF101319))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Previewing: ${activeRec.displayName}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF8CC0FF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val heldText = if (previewActiveNotes.isEmpty()) {
+                                "—"
+                            } else {
+                                previewActiveNotes.sorted().joinToString(" ") { MidiConstants.noteName(it) }
+                            }
+                            Text(
+                                text = "${formatDuration(previewElapsedSec)} / ${formatDuration(activeRec.durationSec)} · $heldText",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFFB5BDC9),
+                            )
+                        }
+                        TextButton(onClick = { previewRecording = null }) {
+                            Text("Stop", color = Color(0xFFFF8F8F))
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { previewProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = Color(0xFF5BA4FC),
+                        trackColor = Color(0xFF2A303C),
+                    )
+                    PianoKeyboardView(
+                        activeNotes = previewActiveNotes,
+                        expectedNotes = emptySet(),
+                        wrongNotes = emptySet(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
             }
 
             if (recordings.isEmpty()) {
@@ -195,7 +306,18 @@ fun RecordingsSheet(
                                     color = Color(0xFF9AA3B2),
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val isPlayingThis = previewRecording?.id == rec.id
+                                TextButton(
+                                    onClick = {
+                                        previewRecording = if (isPlayingThis) null else rec
+                                    },
+                                ) {
+                                    Text(
+                                        if (isPlayingThis) "Stop" else "Play",
+                                        color = if (isPlayingThis) Color(0xFFFF8F8F) else Color(0xFF7CD49B),
+                                    )
+                                }
                                 TextButton(onClick = { renamingRecording = rec }) {
                                     Text("Rename", color = Color(0xFF9BC6FF))
                                 }
@@ -207,7 +329,10 @@ fun RecordingsSheet(
                                 ) {
                                     Text("Export")
                                 }
-                                TextButton(onClick = { onDelete(rec) }) {
+                                TextButton(onClick = {
+                                    if (isPlayingThis) previewRecording = null
+                                    onDelete(rec)
+                                }) {
                                     Text("Delete", color = Color(0xFFE08C8C))
                                 }
                             }

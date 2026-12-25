@@ -100,4 +100,41 @@ class MusicXmlImporterTest {
         assertEquals("Finger Study", score.title)
         assertEquals(3, score.parts[0].notes[0].fingering)
     }
+
+    @Test
+    fun parsesTiesAndSlursFromMusicXml() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <note>
+                    <pitch><step>C</step><octave>4</octave></pitch>
+                    <duration>1</duration><staff>1</staff>
+                    <tie type="start"/>
+                    <notations><slur type="start"/></notations>
+                  </note>
+                  <note>
+                    <pitch><step>C</step><octave>4</octave></pitch>
+                    <duration>1</duration><staff>1</staff>
+                    <tie type="stop"/>
+                  </note>
+                  <note>
+                    <pitch><step>E</step><octave>4</octave></pitch>
+                    <duration>1</duration><staff>1</staff>
+                    <notations><slur type="stop"/></notations>
+                  </note>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+        val score = MusicXmlImporter.import(xml.toByteArray(Charsets.UTF_8), isCompressedMxl = false)
+        val notes = score.parts[0].notes
+        assertEquals(2, notes.size) // tied continuation skipped
+        assertEquals(true, notes[0].tieStart)
+        assertEquals(true, notes[0].slurStart)
+        assertEquals(true, notes[1].slurEnd)
+    }
 }

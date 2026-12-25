@@ -54,4 +54,30 @@ class ScorePrefsRepository(context: Context) {
     fun saveSimpleMode(enabled: Boolean) {
         prefs.edit().putBoolean("global:simple_mode", enabled).apply()
     }
+
+    /**
+     * Loads user-edited fingering overrides keyed by "trackIndex:startTick:pitch".
+     */
+    fun loadFingeringOverrides(scoreId: String): Map<String, Int> {
+        val raw = prefs.getString("fingers:$scoreId", null).orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        val map = LinkedHashMap<String, Int>()
+        raw.split(';').forEach { entry ->
+            val parts = entry.split('=')
+            if (parts.size == 2) {
+                val f = parts[1].toIntOrNull()
+                if (parts[0].isNotBlank() && f != null && f in 1..5) {
+                    map[parts[0]] = f
+                }
+            }
+        }
+        return map
+    }
+
+    fun saveFingeringOverrides(scoreId: String, overrides: Map<String, Int>) {
+        val serialized = overrides.entries
+            .filter { it.value in 1..5 }
+            .joinToString(";") { (k, v) -> "$k=$v" }
+        prefs.edit().putString("fingers:$scoreId", serialized).apply()
+    }
 }
