@@ -83,6 +83,7 @@ fun ScoreLibraryScreen(
     onOpenScore: (StoredScoreEntry) -> Unit,
     onDeleteScore: (StoredScoreEntry) -> Unit,
     onOpenMidiSheet: () -> Unit,
+    onOpenThemeSheet: () -> Unit = {},
 ) {
     val connectedDevice by midiManager.connectedDevice.collectAsState()
     var filterImportedOnly by remember { mutableStateOf(false) }
@@ -121,7 +122,7 @@ fun ScoreLibraryScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF0E1014),
+        color = MaterialTheme.colorScheme.background,
     ) {
         Column(
             modifier = Modifier
@@ -141,14 +142,14 @@ fun ScoreLibraryScreen(
                         text = currentFolder?.name ?: "Score Library",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFF3F5F8),
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "Import .mid or MusicXML (.musicxml / .mxl) into ${currentFolder?.name ?: "Library"}.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF8E98A8),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -160,6 +161,14 @@ fun ScoreLibraryScreen(
                         connectedName = connectedDevice?.let { "${it.name} · ${it.transport.name}" },
                         onClick = onOpenMidiSheet,
                     )
+
+                    OutlinedButton(
+                        onClick = onOpenThemeSheet,
+                        shape = RoundedCornerShape(22.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Text("Theme")
+                    }
 
                     OutlinedButton(
                         onClick = { showCreateFolder = true },
@@ -185,8 +194,8 @@ fun ScoreLibraryScreen(
                         shape = RoundedCornerShape(22.dp),
                         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF5BA4FC),
-                            contentColor = Color(0xFF07111C),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                     ) {
                         Text(
@@ -278,7 +287,7 @@ fun ScoreLibraryScreen(
                         .fillMaxWidth()
                         .weight(1f)
                         .clip(RoundedCornerShape(28.dp))
-                        .background(Color(0xFF141820)),
+                        .background(MaterialTheme.colorScheme.surface),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -288,7 +297,7 @@ fun ScoreLibraryScreen(
                             "No scores here yet — tap \"Import Score\" or \"New Folder\"."
                         },
                         style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF8E98A8),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
@@ -396,14 +405,18 @@ private fun BreadcrumbChip(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (isCurrent) Color(0xFF223047) else Color(0xFF1A1F28))
+            .background(
+                if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant,
+            )
             .clickable(enabled = !isCurrent, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (isCurrent) Color(0xFF9BC6FF) else Color(0xFFB4BDCB),
+            color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -431,8 +444,8 @@ private fun FolderCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF1B212D))
-            .border(1.dp, Color(0xFF323C4F), RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))
             .clickable(onClick = onOpen)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -453,14 +466,14 @@ private fun FolderCard(
                         text = folder.name,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFF3F5F8),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF9AA3B2),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -520,8 +533,8 @@ private fun ScoreCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF161A22))
-            .border(1.dp, Color(0xFF262C39), RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))
             .clickable(onClick = onOpen)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -535,7 +548,7 @@ private fun ScoreCard(
                 text = entry.title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFF3F5F8),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -598,8 +611,8 @@ private fun ScoreCard(
                 onClick = onOpen,
                 shape = RoundedCornerShape(20.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF283244),
-                    contentColor = Color(0xFFEAF2FF),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 ),
             ) {
                 Text("Practice")
@@ -609,13 +622,13 @@ private fun ScoreCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF223047))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "Sample",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8CC0FF),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
@@ -635,7 +648,7 @@ private fun OverflowButton(onClick: () -> Unit) {
         Text(
             text = "⋮",
             style = MaterialTheme.typography.titleLarge,
-            color = Color(0xFF9AA3B2),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -667,13 +680,13 @@ private fun MetaChip(text: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF202530))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFB4BDCB),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -686,10 +699,14 @@ fun MidiStatusPill(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (connectedName != null) Color(0xFF1B2E25) else Color(0xFF1B1F28))
+            .background(
+                if (connectedName != null) Color(0xFF1B2E25)
+                else MaterialTheme.colorScheme.surfaceVariant,
+            )
             .border(
                 width = 1.dp,
-                color = if (connectedName != null) Color(0xFF3E7A58) else Color(0xFF323946),
+                color = if (connectedName != null) Color(0xFF3E7A58)
+                else MaterialTheme.colorScheme.outlineVariant,
                 shape = RoundedCornerShape(50),
             )
             .clickable(onClick = onClick)
@@ -701,12 +718,12 @@ fun MidiStatusPill(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(if (connectedName != null) Color(0xFF5BD187) else Color(0xFF8C96A6)),
+                .background(if (connectedName != null) Color(0xFF5BD187) else MaterialTheme.colorScheme.onSurfaceVariant),
         )
         Text(
             text = connectedName ?: "Connect MIDI",
             style = MaterialTheme.typography.labelLarge,
-            color = if (connectedName != null) Color(0xFF9BE7B7) else Color(0xFFD6DAE2),
+            color = if (connectedName != null) Color(0xFF9BE7B7) else MaterialTheme.colorScheme.onSurface,
         )
     }
 }

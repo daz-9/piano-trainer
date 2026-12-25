@@ -6,14 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import dev.daz.pianotrainer.midi.MidiConnectionManager
 import dev.daz.pianotrainer.score.FolderRepository
 import dev.daz.pianotrainer.score.FolderState
@@ -23,8 +20,12 @@ import dev.daz.pianotrainer.score.ScorePrefsRepository
 import dev.daz.pianotrainer.score.ScoreRepository
 import dev.daz.pianotrainer.score.StoredScoreEntry
 import dev.daz.pianotrainer.ui.MidiConnectionSheet
+import dev.daz.pianotrainer.ui.PianoTrainerTheme
 import dev.daz.pianotrainer.ui.PracticeScreen
 import dev.daz.pianotrainer.ui.ScoreLibraryScreen
+import dev.daz.pianotrainer.ui.ThemeMode
+import dev.daz.pianotrainer.ui.ThemePalette
+import dev.daz.pianotrainer.ui.ThemeSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,25 +55,34 @@ class MainActivity : ComponentActivity() {
             var activeScore by remember { mutableStateOf<Pair<String, Score>?>(null) }
             var importStatus by remember { mutableStateOf<String?>(null) }
             var showMidiSheet by remember { mutableStateOf(false) }
+            var showThemeSheet by remember { mutableStateOf(false) }
+            var themeMode by remember {
+                mutableStateOf(
+                    runCatching { ThemeMode.valueOf(prefsRepository.loadThemeMode()) }
+                        .getOrDefault(ThemeMode.DARK),
+                )
+            }
+            var themePalette by remember {
+                mutableStateOf(
+                    runCatching { ThemePalette.valueOf(prefsRepository.loadThemePalette()) }
+                        .getOrDefault(ThemePalette.SLATE),
+                )
+            }
 
             fun updateFolders(newState: FolderState) {
                 folderState = newState
                 scope.launch(Dispatchers.IO) { folderRepository.save(newState) }
             }
 
-            val colors = darkColorScheme(
-                primary = Color(0xFF5BA4FC),
-                background = Color(0xFF0E1014),
-                surface = Color(0xFF161A22),
-                onBackground = Color(0xFFF3F5F8),
-                onSurface = Color(0xFFF3F5F8),
-            )
-
-            MaterialTheme(colorScheme = colors) {
+            PianoTrainerTheme(
+                themeMode = themeMode,
+                themePalette = themePalette,
+            ) {
                 // Handle Android system back gesture/button cleanly instead of finishing the Activity.
-                BackHandler(enabled = showMidiSheet || activeScore != null || currentFolderId != null) {
+                BackHandler(enabled = showMidiSheet || showThemeSheet || activeScore != null || currentFolderId != null) {
                     when {
                         showMidiSheet -> showMidiSheet = false
+                        showThemeSheet -> showThemeSheet = false
                         activeScore != null -> activeScore = null
                         currentFolderId != null -> {
                             currentFolderId = folderState.folders
@@ -163,6 +173,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onOpenMidiSheet = { showMidiSheet = true },
+                        onOpenThemeSheet = { showThemeSheet = true },
                     )
                 } else {
                     val (scoreId, scoreObj) = current
@@ -185,6 +196,7 @@ class MainActivity : ComponentActivity() {
                         midiManager = midiManager,
                         onBackToLibrary = { activeScore = null },
                         onOpenMidiSheet = { showMidiSheet = true },
+                        onOpenThemeSheet = { showThemeSheet = true },
                     )
                 }
 
@@ -192,6 +204,22 @@ class MainActivity : ComponentActivity() {
                     MidiConnectionSheet(
                         midiManager = midiManager,
                         onDismiss = { showMidiSheet = false },
+                    )
+                }
+
+                if (showThemeSheet) {
+                    ThemeSheet(
+                        themeMode = themeMode,
+                        themePalette = themePalette,
+                        onThemeModeChange = { next ->
+                            themeMode = next
+                            prefsRepository.saveThemeMode(next.name)
+                        },
+                        onThemePaletteChange = { next ->
+                            themePalette = next
+                            prefsRepository.saveThemePalette(next.name)
+                        },
+                        onDismiss = { showThemeSheet = false },
                     )
                 }
             }

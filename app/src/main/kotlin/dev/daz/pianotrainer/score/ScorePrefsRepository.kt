@@ -61,6 +61,18 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putString("global:piano_voice", voiceName).apply()
     }
 
+    fun loadThemeMode(): String = prefs.getString("global:theme_mode", "DARK") ?: "DARK"
+
+    fun saveThemeMode(modeName: String) {
+        prefs.edit().putString("global:theme_mode", modeName).apply()
+    }
+
+    fun loadThemePalette(): String = prefs.getString("global:theme_palette", "SLATE") ?: "SLATE"
+
+    fun saveThemePalette(paletteName: String) {
+        prefs.edit().putString("global:theme_palette", paletteName).apply()
+    }
+
     fun loadTitleOverride(scoreId: String): String? =
         prefs.getString("title:$scoreId", null)?.trim()?.takeIf { it.isNotEmpty() }
 

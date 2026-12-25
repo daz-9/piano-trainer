@@ -354,7 +354,7 @@ fun PracticeScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF0E1014),
+        color = MaterialTheme.colorScheme.background,
     ) {
         Column(
             modifier = Modifier
@@ -375,7 +375,7 @@ fun PracticeScreen(
                     modifier = Modifier.weight(1f),
                 ) {
                     TextButton(onClick = onBackToLibrary) {
-                        Text("← Scores", color = Color(0xFF8CC0FF))
+                        Text("← Scores", color = MaterialTheme.colorScheme.primary)
                     }
                     Column(
                         modifier = Modifier
@@ -387,7 +387,7 @@ fun PracticeScreen(
                             text = "${score.title} ✎",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFF0F2F5),
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                         )
                         val handSuffix = when (handFilter) {
@@ -403,7 +403,7 @@ fun PracticeScreen(
                         Text(
                             text = progressText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (snapshot.isComplete) Color(0xFF7CD49B) else Color(0xFF9AA3B2),
+                            color = if (snapshot.isComplete) Color(0xFF7CD49B) else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
