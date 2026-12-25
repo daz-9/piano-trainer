@@ -104,6 +104,15 @@ fun PracticeScreen(
     var sendToPiano by remember(scoreId) { mutableStateOf(false) }
     var metronomeClickEnabled by remember(scoreId) { mutableStateOf(false) }
     var showRenameDialog by remember(scoreId) { mutableStateOf(false) }
+    val rhythmTracker = remember(scoreId) { RhythmTracker() }
+    var rhythmSummary by remember(scoreId) { mutableStateOf(RhythmSummary()) }
+    var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
+
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val recordingRepository = remember(context) { MidiRecordingRepository(context) }
+    val historyRepository = remember(context) { PracticeHistoryRepository(context) }
+    val globalPrefs = remember(context) { ScorePrefsRepository(context) }
     var pianoVoice by remember {
         mutableStateOf(
             runCatching { PianoVoice.valueOf(globalPrefs.loadPianoVoice()) }.getOrDefault(PianoVoice.GRAND),
@@ -113,19 +122,9 @@ fun PracticeScreen(
     LaunchedEffect(pianoVoice) {
         synth.voice = pianoVoice
     }
-    val rhythmTracker = remember(scoreId) { RhythmTracker() }
-    var rhythmSummary by remember(scoreId) { mutableStateOf(RhythmSummary()) }
-    var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
-
     DisposableEffect(Unit) {
         onDispose { synth.release() }
     }
-
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    val recordingRepository = remember(context) { MidiRecordingRepository(context) }
-    val historyRepository = remember(context) { PracticeHistoryRepository(context) }
-    val globalPrefs = remember(context) { ScorePrefsRepository(context) }
     var simpleMode by remember { mutableStateOf(globalPrefs.loadSimpleMode()) }
     var autoFingering by remember(scoreId) { mutableStateOf(false) }
     var fingeringOverrides by remember(scoreId) { mutableStateOf(globalPrefs.loadFingeringOverrides(scoreId)) }
