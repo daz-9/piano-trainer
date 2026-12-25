@@ -59,6 +59,51 @@ data class MeasureInfo(
     val timeSig: TimeSigChange,
 )
 
+/**
+ * Rhythmic visual category inferred from duration relative to ticks-per-quarter-note (TPQN).
+ */
+enum class NoteVisualDuration {
+    WHOLE,
+    HALF,
+    QUARTER,
+    EIGHTH,
+    SIXTEENTH,
+}
+
+data class NoteVisualShape(
+    val duration: NoteVisualDuration,
+    val dotted: Boolean,
+) {
+    val isHollow: Boolean
+        get() = duration == NoteVisualDuration.WHOLE || duration == NoteVisualDuration.HALF
+
+    val hasStem: Boolean
+        get() = duration != NoteVisualDuration.WHOLE
+
+    val flagCount: Int
+        get() = when (duration) {
+            NoteVisualDuration.EIGHTH -> 1
+            NoteVisualDuration.SIXTEENTH -> 2
+            else -> 0
+        }
+}
+
+object NoteDurationClassifier {
+    fun classify(durationTicks: Long, ticksPerQuarter: Int): NoteVisualShape {
+        val tpq = ticksPerQuarter.coerceAtLeast(1).toDouble()
+        val beats = durationTicks.coerceAtLeast(1L).toDouble() / tpq
+        return when {
+            beats >= 3.5 -> NoteVisualShape(NoteVisualDuration.WHOLE, dotted = false)
+            beats >= 2.6 -> NoteVisualShape(NoteVisualDuration.HALF, dotted = true)
+            beats >= 1.7 -> NoteVisualShape(NoteVisualDuration.HALF, dotted = false)
+            beats >= 1.3 -> NoteVisualShape(NoteVisualDuration.QUARTER, dotted = true)
+            beats >= 0.72 -> NoteVisualShape(NoteVisualDuration.QUARTER, dotted = false)
+            beats >= 0.36 -> NoteVisualShape(NoteVisualDuration.EIGHTH, dotted = false)
+            else -> NoteVisualShape(NoteVisualDuration.SIXTEENTH, dotted = false)
+        }
+    }
+}
+
 data class PreparedScore(
     val score: Score,
     val steps: List<PracticeStep>,

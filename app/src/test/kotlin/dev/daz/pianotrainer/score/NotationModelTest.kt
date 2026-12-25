@@ -76,4 +76,16 @@ class NotationModelTest {
         assertEquals(15, engine.steps().size)
         assertEquals(setOf(64), engine.snapshot().expectedPitches)
     }
+
+    @Test
+    fun classifiesNoteDurationsAndDots() {
+        val tpq = 480
+        assertEquals(NoteVisualShape(NoteVisualDuration.WHOLE, false), NoteDurationClassifier.classify(1920, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.HALF, true), NoteDurationClassifier.classify(1440, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.HALF, false), NoteDurationClassifier.classify(960, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.QUARTER, true), NoteDurationClassifier.classify(720, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.QUARTER, false), NoteDurationClassifier.classify(480, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.EIGHTH, false), NoteDurationClassifier.classify(240, tpq))
+        assertEquals(NoteVisualShape(NoteVisualDuration.SIXTEENTH, false), NoteDurationClassifier.classify(120, tpq))
+    }
 }

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.midi.MidiConnectionManager
 import dev.daz.pianotrainer.midi.MidiConstants
 import dev.daz.pianotrainer.midi.MidiEvent
+import dev.daz.pianotrainer.score.HandAssignment
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
@@ -55,7 +56,13 @@ fun PracticeScreen(
     val activeNotes by midiManager.activeNotes.collectAsState()
     val sustainPedal by midiManager.sustainPedal.collectAsState()
 
-    val prepared = remember(score) { NotationMapper.prepare(score) }
+    var trackAssignments by remember(score) { mutableStateOf<Map<Int, HandAssignment>>(emptyMap()) }
+    var splitPoint by remember(score) { mutableStateOf(60) }
+    var showTracksSheet by remember(score) { mutableStateOf(false) }
+
+    val prepared = remember(score, trackAssignments, splitPoint) {
+        NotationMapper.prepare(score, handAssignments = trackAssignments, splitPoint = splitPoint)
+    }
     val engine = remember(prepared) { PracticeEngine(prepared) }
     var snapshot by remember(engine) { mutableStateOf(engine.snapshot()) }
     var handFilter by remember(engine) { mutableStateOf(PracticeHandFilter.BOTH) }
@@ -173,6 +180,9 @@ fun PracticeScreen(
                             },
                             label = { Text(label) },
                         )
+                    }
+                    OutlinedButton(onClick = { showTracksSheet = true }) {
+                        Text("Tracks")
                     }
                 }
 
@@ -353,5 +363,20 @@ fun PracticeScreen(
                     .clip(RoundedCornerShape(10.dp)),
             )
         }
+    }
+
+    if (showTracksSheet) {
+        TrackAssignmentSheet(
+            score = score,
+            assignments = trackAssignments,
+            splitPoint = splitPoint,
+            onAssign = { trackIdx, hand ->
+                trackAssignments = trackAssignments + (trackIdx to hand)
+            },
+            onSplitPointChange = { newSplit ->
+                splitPoint = newSplit
+            },
+            onDismiss = { showTracksSheet = false },
+        )
     }
 }
