@@ -601,7 +601,7 @@ fun PracticeScreen(
                     val tempoSliderState = remember {
                         SliderState(
                             value = tempoPercent.toFloat(),
-                            valueRange = 25f..120f,
+                            trackRange = 25f..120f,
                         )
                     }
                     LaunchedEffect(tempoPercent) {
@@ -612,7 +612,10 @@ fun PracticeScreen(
                     }
                     Slider(
                         state = tempoSliderState,
-                        onValueChange = { tempoPercent = ((it.toInt() / 5) * 5).coerceIn(25, 120) },
+                        onValueChange = {
+                            tempoSliderState.value = it
+                            tempoPercent = ((it.toInt() / 5) * 5).coerceIn(25, 120)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }

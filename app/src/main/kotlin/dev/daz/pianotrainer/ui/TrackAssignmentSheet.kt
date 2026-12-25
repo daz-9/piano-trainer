@@ -153,8 +153,8 @@ fun TrackAssignmentSheet(
                 val splitSliderState = remember {
                     SliderState(
                         value = splitPoint.toFloat(),
-                        valueRange = 48f..72f, // C3..C5
                         steps = 23,
+                        trackRange = 48f..72f, // C3..C5
                     )
                 }
                 LaunchedEffect(splitPoint) {
@@ -165,7 +165,10 @@ fun TrackAssignmentSheet(
                 }
                 Slider(
                     state = splitSliderState,
-                    onValueChange = { onSplitPointChange(it.toInt()) },
+                    onValueChange = {
+                        splitSliderState.value = it
+                        onSplitPointChange(it.toInt())
+                    },
                 )
             }
         }
