@@ -25,6 +25,10 @@ class PracticeHistoryRepository(context: Context) {
                 bassMisses = obj.optInt("bassMisses", 0),
                 substitutions = readSubs(obj.optJSONArray("subs")),
                 transitions = readTransitions(obj.optJSONArray("transitions")),
+                chordSpreadTotalMs = obj.optLong("chordSpreadTotalMs", 0L),
+                chordSpreadSamples = obj.optInt("chordSpreadSamples", 0),
+                handSyncTotalMs = obj.optLong("handSyncTotalMs", 0L),
+                handSyncSamples = obj.optInt("handSyncSamples", 0),
             )
         }
         return tracker
@@ -41,6 +45,10 @@ class PracticeHistoryRepository(context: Context) {
             .put("totalMisses", snap.totalMisses)
             .put("trebleMisses", snap.trebleMisses)
             .put("bassMisses", snap.bassMisses)
+            .put("chordSpreadTotalMs", snap.chordSpreadTotalMs)
+            .put("chordSpreadSamples", snap.chordSpreadSamples)
+            .put("handSyncTotalMs", snap.handSyncTotalMs)
+            .put("handSyncSamples", snap.handSyncSamples)
             .put(
                 "subs",
                 JSONArray().apply {
@@ -72,6 +80,34 @@ class PracticeHistoryRepository(context: Context) {
             historyFile.writeText(root.toString(), Charsets.UTF_8)
             tmp.delete()
         }
+    }
+
+    fun loadCrossPieceSummary(): CrossPieceSummary {
+        if (!historyFile.exists()) return CrossPieceSummary()
+        return runCatching {
+            val root = JSONObject(historyFile.readText(Charsets.UTF_8))
+            val states = mutableListOf<PracticeInsightsTracker.PersistedInsights>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val obj = root.optJSONObject(id) ?: continue
+                states.add(
+                    PracticeInsightsTracker.PersistedInsights(
+                        totalStepsCompleted = obj.optInt("totalSteps", 0),
+                        totalMisses = obj.optInt("totalMisses", 0),
+                        trebleMisses = obj.optInt("trebleMisses", 0),
+                        bassMisses = obj.optInt("bassMisses", 0),
+                        substitutions = readSubs(obj.optJSONArray("subs")),
+                        transitions = readTransitions(obj.optJSONArray("transitions")),
+                        chordSpreadTotalMs = obj.optLong("chordSpreadTotalMs", 0L),
+                        chordSpreadSamples = obj.optInt("chordSpreadSamples", 0),
+                        handSyncTotalMs = obj.optLong("handSyncTotalMs", 0L),
+                        handSyncSamples = obj.optInt("handSyncSamples", 0),
+                    ),
+                )
+            }
+            PracticeInsightsTracker.aggregateCrossPiece(states)
+        }.getOrDefault(CrossPieceSummary())
     }
 
     private fun readSubs(arr: JSONArray?): Map<Pair<Int, Int>, Int> {

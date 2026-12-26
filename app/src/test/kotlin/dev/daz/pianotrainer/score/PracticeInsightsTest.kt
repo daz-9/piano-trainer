@@ -43,4 +43,36 @@ class PracticeInsightsTest {
         assertEquals(1, summary.totalStepsCompleted)
         assertTrue(summary.transitions.isEmpty())
     }
+
+    @Test
+    fun tracksChordSpreadAndRhLhSyncAndAggregatesCrossPiece() {
+        val t1 = PracticeInsightsTracker()
+        // Bass C3 (48) at 100ms, Treble C4 (60) at 120ms, E4 (64) at 130ms -> spread = 30ms, RH-LH = +25ms
+        t1.recordChordTiming(
+            mapOf(
+                48 to 100_000_000L,
+                60 to 120_000_000L,
+                64 to 130_000_000L,
+            ),
+        )
+        t1.recordWrongNote(setOf(48), 50, 1, 1)
+
+        val s1 = t1.summary()
+        assertEquals(1, s1.chordSpreadSamples)
+        assertEquals(30L, s1.avgChordSpreadMs)
+        assertEquals(1, s1.handSyncSamples)
+        assertEquals(25L, s1.avgRhMinusLhMs)
+
+        val t2 = PracticeInsightsTracker()
+        t2.recordChordTiming(mapOf(48 to 200_000_000L, 64 to 210_000_000L)) // spread=10ms, RH-LH=+10ms
+        t2.recordWrongNote(setOf(48), 50, 2, 2)
+
+        val cross = PracticeInsightsTracker.aggregateCrossPiece(listOf(t1.exportState(), t2.exportState()))
+        assertEquals(2, cross.piecesTracked)
+        assertEquals(2, cross.totalMisses)
+        assertEquals(2, cross.bassMisses)
+        assertEquals(20L, cross.avgChordSpreadMs)
+        assertEquals(17L, cross.avgRhMinusLhMs)
+        assertEquals(2, cross.topSubstitutions.first().count)
+    }
 }

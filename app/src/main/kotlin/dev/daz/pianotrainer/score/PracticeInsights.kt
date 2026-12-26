@@ -47,10 +47,30 @@ data class TroubleSpotsSummary(
     val noteSubstitutions: List<NoteSubstitution>,
     val transitions: List<TransitionInsight>,
     val chordIssues: List<ChordInsight>,
+    val avgChordSpreadMs: Long = 0L,
+    val chordSpreadSamples: Int = 0,
+    val avgRhMinusLhMs: Long = 0L,
+    val handSyncSamples: Int = 0,
 ) {
     val isEmpty: Boolean
-        get() = noteSubstitutions.isEmpty() && transitions.isEmpty() && chordIssues.isEmpty()
+        get() = noteSubstitutions.isEmpty() && transitions.isEmpty() && chordIssues.isEmpty() && chordSpreadSamples == 0
 }
+
+/**
+ * Aggregated practice patterns across all pieces in practice_history.json.
+ */
+data class CrossPieceSummary(
+    val piecesTracked: Int = 0,
+    val totalSteps: Int = 0,
+    val totalMisses: Int = 0,
+    val trebleMisses: Int = 0,
+    val bassMisses: Int = 0,
+    val avgChordSpreadMs: Long = 0L,
+    val chordSpreadSamples: Int = 0,
+    val avgRhMinusLhMs: Long = 0L,
+    val handSyncSamples: Int = 0,
+    val topSubstitutions: List<NoteSubstitution> = emptyList(),
+)
 
 /**
  * Pure-Kotlin, on-device, non-gamified tracker that identifies recurring practice deficiencies:
@@ -90,6 +110,10 @@ class PracticeInsightsTracker(
         val bassMisses: Int,
         val substitutions: Map<Pair<Int, Int>, Int>,
         val transitions: Map<Pair<Int, Int>, PersistedTransition>,
+        val chordSpreadTotalMs: Long = 0L,
+        val chordSpreadSamples: Int = 0,
+        val handSyncTotalMs: Long = 0L,
+        val handSyncSamples: Int = 0,
     )
 
     fun exportState(): PersistedInsights = PersistedInsights(
@@ -101,6 +125,10 @@ class PracticeInsightsTracker(
         transitions = transitions.mapValues { (_, v) ->
             PersistedTransition(v.misses, v.totalMs, v.timedSamples)
         },
+        chordSpreadTotalMs = chordSpreadTotalMs,
+        chordSpreadSamples = chordSpreadSamples,
+        handSyncTotalMs = handSyncTotalMs,
+        handSyncSamples = handSyncSamples,
     )
 
     fun importState(
@@ -110,11 +138,19 @@ class PracticeInsightsTracker(
         bassMisses: Int,
         substitutions: Map<Pair<Int, Int>, Int>,
         transitions: Map<Pair<Int, Int>, PersistedTransition>,
+        chordSpreadTotalMs: Long = 0L,
+        chordSpreadSamples: Int = 0,
+        handSyncTotalMs: Long = 0L,
+        handSyncSamples: Int = 0,
     ) {
         this.totalStepsCompleted = totalSteps
         this.totalMisses = totalMisses
         this.trebleMisses = trebleMisses
         this.bassMisses = bassMisses
+        this.chordSpreadTotalMs = chordSpreadTotalMs
+        this.chordSpreadSamples = chordSpreadSamples
+        this.handSyncTotalMs = handSyncTotalMs
+        this.handSyncSamples = handSyncSamples
         this.substitutions.clear()
         this.substitutions.putAll(substitutions)
         this.transitions.clear()
@@ -127,6 +163,10 @@ class PracticeInsightsTracker(
     private var totalMisses = 0
     private var trebleMisses = 0
     private var bassMisses = 0
+    private var chordSpreadTotalMs = 0L
+    private var chordSpreadSamples = 0
+    private var handSyncTotalMs = 0L
+    private var handSyncSamples = 0
     private val substitutions = HashMap<Pair<Int, Int>, Int>() // (expected, pressed) -> count
     private val transitions = HashMap<Pair<Int, Int>, TransitionStats>() // (fromBar, toBar) -> stats
     private val chords = HashMap<Pair<Int, Set<Int>>, ChordStats>()
@@ -136,9 +176,40 @@ class PracticeInsightsTracker(
         totalMisses = 0
         trebleMisses = 0
         bassMisses = 0
+        chordSpreadTotalMs = 0L
+        chordSpreadSamples = 0
+        handSyncTotalMs = 0L
+        handSyncSamples = 0
         substitutions.clear()
         transitions.clear()
         chords.clear()
+    }
+
+    /**
+     * Records millisecond chord spread (last note minus first note) and RH-vs-LH sync delta
+     * from hardware MIDI timestamps (nanoseconds). Ignores >400ms pauses/rolled hesitations.
+     */
+    fun recordChordTiming(noteOnNanosByPitch: Map<Int, Long>) {
+        if (noteOnNanosByPitch.size < 2) return
+        val minNs = noteOnNanosByPitch.values.min()
+        val maxNs = noteOnNanosByPitch.values.max()
+        val spreadMs = ((maxNs - minNs) / 1_000_000L).coerceAtLeast(0L)
+        if (spreadMs <= 400L) {
+            chordSpreadTotalMs += spreadMs
+            chordSpreadSamples++
+        }
+
+        val bassTimes = noteOnNanosByPitch.filterKeys { it < 60 }.values
+        val trebleTimes = noteOnNanosByPitch.filterKeys { it >= 60 }.values
+        if (bassTimes.isNotEmpty() && trebleTimes.isNotEmpty()) {
+            val bassAvgNs = bassTimes.sum() / bassTimes.size
+            val trebleAvgNs = trebleTimes.sum() / trebleTimes.size
+            val deltaMs = (trebleAvgNs - bassAvgNs) / 1_000_000L
+            if (kotlin.math.abs(deltaMs) <= 400L) {
+                handSyncTotalMs += deltaMs
+                handSyncSamples++
+            }
+        }
     }
 
     fun recordWrongNote(
@@ -238,6 +309,54 @@ class PracticeInsightsTracker(
             noteSubstitutions = topSubs,
             transitions = topTransitions,
             chordIssues = topChords,
+            avgChordSpreadMs = if (chordSpreadSamples > 0) chordSpreadTotalMs / chordSpreadSamples else 0L,
+            chordSpreadSamples = chordSpreadSamples,
+            avgRhMinusLhMs = if (handSyncSamples > 0) handSyncTotalMs / handSyncSamples else 0L,
+            handSyncSamples = handSyncSamples,
         )
+    }
+
+    companion object {
+        fun aggregateCrossPiece(states: Collection<PersistedInsights>, limit: Int = 4): CrossPieceSummary {
+            if (states.isEmpty()) return CrossPieceSummary()
+            var totalSteps = 0
+            var totalMisses = 0
+            var trebleMisses = 0
+            var bassMisses = 0
+            var spreadTotal = 0L
+            var spreadSamples = 0
+            var syncTotal = 0L
+            var syncSamples = 0
+            val subs = HashMap<Pair<Int, Int>, Int>()
+            for (s in states) {
+                totalSteps += s.totalStepsCompleted
+                totalMisses += s.totalMisses
+                trebleMisses += s.trebleMisses
+                bassMisses += s.bassMisses
+                spreadTotal += s.chordSpreadTotalMs
+                spreadSamples += s.chordSpreadSamples
+                syncTotal += s.handSyncTotalMs
+                syncSamples += s.handSyncSamples
+                for ((k, cnt) in s.substitutions) {
+                    subs[k] = (subs[k] ?: 0) + cnt
+                }
+            }
+            val topSubs = subs.entries
+                .sortedByDescending { it.value }
+                .take(limit)
+                .map { (pair, cnt) -> NoteSubstitution(pair.first, pair.second, cnt) }
+            return CrossPieceSummary(
+                piecesTracked = states.size,
+                totalSteps = totalSteps,
+                totalMisses = totalMisses,
+                trebleMisses = trebleMisses,
+                bassMisses = bassMisses,
+                avgChordSpreadMs = if (spreadSamples > 0) spreadTotal / spreadSamples else 0L,
+                chordSpreadSamples = spreadSamples,
+                avgRhMinusLhMs = if (syncSamples > 0) syncTotal / syncSamples else 0L,
+                handSyncSamples = syncSamples,
+                topSubstitutions = topSubs,
+            )
+        }
     }
 }

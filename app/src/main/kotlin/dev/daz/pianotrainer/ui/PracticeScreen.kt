@@ -214,6 +214,7 @@ fun PracticeScreen(
     LaunchedEffect(engine, midiManager) {
         var stepShownAtMs = System.currentTimeMillis()
         var lastCompletedMeasure: Int? = null
+        val chordNoteOnNanos = HashMap<Int, Long>()
 
         midiManager.events.collect { event ->
             recorder.record(event)
@@ -227,6 +228,10 @@ fun PracticeScreen(
             }
 
             if (event is MidiEvent.NoteOn && !isBelowCutoff) {
+                if (event.note in before.expectedPitches) {
+                    val ts = event.timestampNanos.takeIf { it > 0L } ?: System.nanoTime()
+                    chordNoteOnNanos.putIfAbsent(event.note, ts)
+                }
                 if (tempoMode && isTempoPlaying && expectedStepAtMs > 0L && event.note in before.expectedPitches) {
                     if (rhythmTracker.recordHit(System.currentTimeMillis(), expectedStepAtMs)) {
                         rhythmSummary = rhythmTracker.summary()
@@ -234,6 +239,10 @@ fun PracticeScreen(
                 }
                 val advanced = after.stepIndex != before.stepIndex || (after.isComplete && !before.isComplete)
                 if (advanced) {
+                    if (chordNoteOnNanos.size >= 2) {
+                        insightsTracker.recordChordTiming(chordNoteOnNanos)
+                    }
+                    chordNoteOnNanos.clear()
                     val elapsed = (System.currentTimeMillis() - stepShownAtMs).coerceAtLeast(0L)
                     insightsTracker.recordStepCompleted(
                         expectedPitches = before.expectedPitches,
@@ -636,11 +645,13 @@ fun PracticeScreen(
 
     if (showInsightsSheet) {
         val summary = remember(insightsVersion) { insightsTracker.summary() }
+        val crossPiece = remember(insightsVersion) { historyRepository.loadCrossPieceSummary() }
         val coachReport = remember(summary, score) {
             PracticeCoach.analyze(summary, score.initialKeySignature)
         }
         TroubleSpotsSheet(
             summary = summary,
+            crossPiece = crossPiece,
             coachReport = coachReport,
             onApplyPrescription = { rx ->
                 handFilter = rx.suggestedHand

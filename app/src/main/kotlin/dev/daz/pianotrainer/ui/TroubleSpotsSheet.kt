@@ -30,17 +30,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.score.CoachReport
+import dev.daz.pianotrainer.score.CrossPieceSummary
 import dev.daz.pianotrainer.score.PracticePrescription
 import dev.daz.pianotrainer.score.TroubleSpotsSummary
 
 /**
  * Calm, honest, non-gamified view of practice deficiencies found during the current session.
- * Includes the offline Practice Coach diagnosis + 1-tap Apply Drill prescription.
+ * Includes the offline Practice Coach diagnosis, chord/hand sync timing (ms), and cross-piece summary.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TroubleSpotsSheet(
     summary: TroubleSpotsSummary,
+    crossPiece: CrossPieceSummary = CrossPieceSummary(),
     coachReport: CoachReport,
     onApplyPrescription: (PracticePrescription) -> Unit,
     onLoopRange: (IntRange) -> Unit,
@@ -91,7 +93,7 @@ fun TroubleSpotsSheet(
                 }
             }
 
-            if (summary.isEmpty) {
+            if (summary.isEmpty && crossPiece.piecesTracked == 0) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -113,6 +115,93 @@ fun TroubleSpotsSheet(
                         .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (summary.chordSpreadSamples > 0 || summary.handSyncSamples > 0) {
+                        item(key = "chord_sync_card") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF1D222D))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Chord & Hand Sync",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF9BC6FF),
+                                )
+                                if (summary.chordSpreadSamples > 0) {
+                                    Text(
+                                        text = "Avg chord spread: ${summary.avgChordSpreadMs} ms (${summary.chordSpreadSamples} chords)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFFE0E5EE),
+                                    )
+                                }
+                                if (summary.handSyncSamples > 0) {
+                                    val d = summary.avgRhMinusLhMs
+                                    val syncLabel = when {
+                                        kotlin.math.abs(d) <= 12L -> "RH & LH land together (~${kotlin.math.abs(d)} ms)"
+                                        d > 0L -> "RH lands ~${d} ms after LH"
+                                        else -> "LH lands ~${-d} ms after RH"
+                                    }
+                                    Text(
+                                        text = "$syncLabel (${summary.handSyncSamples} two-hand chords)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFB4C0D2),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (crossPiece.piecesTracked >= 1 && (crossPiece.totalMisses > 0 || crossPiece.chordSpreadSamples > 0)) {
+                        item(key = "cross_piece_card") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF1A2029))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Across All Pieces (${crossPiece.piecesTracked})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF9BE7B7),
+                                )
+                                val handSplit = if (crossPiece.trebleMisses + crossPiece.bassMisses > 0) {
+                                    val bassPct = (crossPiece.bassMisses * 100) / (crossPiece.trebleMisses + crossPiece.bassMisses)
+                                    " · Bass $bassPct% / Treble ${100 - bassPct}% of misses"
+                                } else {
+                                    ""
+                                }
+                                Text(
+                                    text = "${crossPiece.totalSteps} steps · ${crossPiece.totalMisses} misses$handSplit",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFD6DAE2),
+                                )
+                                if (crossPiece.chordSpreadSamples > 0) {
+                                    Text(
+                                        text = "Overall chord spread: ${crossPiece.avgChordSpreadMs} ms",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFF9AA3B2),
+                                    )
+                                }
+                                if (crossPiece.topSubstitutions.isNotEmpty()) {
+                                    val topSub = crossPiece.topSubstitutions.first()
+                                    Text(
+                                        text = "Most common mix-up: ${topSub.label} (${topSub.count}×)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFB4C0D2),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     val rx = coachReport.prescription
                     if (rx != null || coachReport.diagnoses.isNotEmpty()) {
                         item(key = "coach_card") {
