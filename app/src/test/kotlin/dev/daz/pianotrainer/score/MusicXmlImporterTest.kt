@@ -166,4 +166,32 @@ class MusicXmlImporterTest {
         assertEquals(0L, score.hairpins[0].startTick)
         assertEquals(960L, score.hairpins[0].endTick)
     }
+
+    @Test
+    fun parsesStaccatoAccentAndFermataArticulations() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <note>
+                    <pitch><step>C</step><octave>5</octave></pitch>
+                    <duration>1</duration><staff>1</staff>
+                    <notations>
+                      <articulations><staccato/><accent/></articulations>
+                      <fermata/>
+                    </notations>
+                  </note>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+        val score = MusicXmlImporter.import(xml.toByteArray(Charsets.UTF_8), isCompressedMxl = false)
+        val n = score.parts[0].notes[0]
+        assertEquals(true, n.staccato)
+        assertEquals(true, n.accent)
+        assertEquals(true, n.fermata)
+    }
 }

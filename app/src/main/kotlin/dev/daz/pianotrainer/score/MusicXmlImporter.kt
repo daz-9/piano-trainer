@@ -25,6 +25,9 @@ object MusicXmlImporter {
         val tieStop: Boolean,
         val slurStart: Boolean,
         val slurEnd: Boolean,
+        val staccato: Boolean = false,
+        val accent: Boolean = false,
+        val fermata: Boolean = false,
     )
 
     fun import(
@@ -224,6 +227,7 @@ object MusicXmlImporter {
                                     val tieStart = childElements(child, "tie").any { it.getAttribute("type") == "start" }
                                     val tieStop = childElements(child, "tie").any { it.getAttribute("type") == "stop" }
                                     val (slurStart, slurEnd) = extractSlurFlags(child)
+                                    val (staccato, accent, fermata) = extractArticulations(child)
                                     notesByStaff.getOrPut(staffNum) { mutableListOf() }.add(
                                         RawNote(
                                             pitch = midiPitch,
@@ -235,6 +239,9 @@ object MusicXmlImporter {
                                             tieStop = tieStop,
                                             slurStart = slurStart,
                                             slurEnd = slurEnd,
+                                            staccato = staccato,
+                                            accent = accent,
+                                            fermata = fermata,
                                         ),
                                     )
                                 }
@@ -281,6 +288,9 @@ object MusicXmlImporter {
                     tieStart = rn.tieStart,
                     slurStart = rn.slurStart,
                     slurEnd = rn.slurEnd,
+                    staccato = rn.staccato,
+                    accent = rn.accent,
+                    fermata = rn.fermata,
                 )
             }
             val hand = if (staffNum >= 2) HandAssignment.LEFT else HandAssignment.RIGHT
@@ -360,6 +370,26 @@ object MusicXmlImporter {
             }
         }
         return start to stop
+    }
+
+    private fun extractArticulations(noteEl: Element): Triple<Boolean, Boolean, Boolean> {
+        var staccato = false
+        var accent = false
+        var fermata = false
+        for (notationsEl in childElements(noteEl, "notations")) {
+            if (childElements(notationsEl, "fermata").isNotEmpty()) {
+                fermata = true
+            }
+            for (artEl in childElements(notationsEl, "articulations")) {
+                if (childElements(artEl, "staccato").isNotEmpty() || childElements(artEl, "staccatissimo").isNotEmpty()) {
+                    staccato = true
+                }
+                if (childElements(artEl, "accent").isNotEmpty() || childElements(artEl, "strong-accent").isNotEmpty()) {
+                    accent = true
+                }
+            }
+        }
+        return Triple(staccato, accent, fermata)
     }
 
     private fun childElements(parent: Element, tagName: String? = null): List<Element> {

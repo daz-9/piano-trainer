@@ -25,6 +25,8 @@ class MuseScoreImporterTest {
                   <Spanner type="HairPin"><HairPin><subtype>0</subtype></HairPin><next><location><measures>1</measures></location></next></Spanner>
                   <Chord>
                     <durationType>eighth</durationType>
+                    <Articulation><subtype>articStaccatoAbove</subtype></Articulation>
+                    <Articulation><subtype>articAccentAbove</subtype></Articulation>
                     <Note><pitch>76</pitch><Fingering><text>5</text></Fingering></Note>
                   </Chord>
                   <Chord>
@@ -88,6 +90,8 @@ class MuseScoreImporterTest {
 
         // Fingerings & dynamics & hairpins & pedals
         assertEquals(5, score.parts[0].notes[0].fingering)
+        assertTrue(score.parts[0].notes[0].staccato)
+        assertTrue(score.parts[0].notes[0].accent)
         assertEquals(4, score.parts[0].notes[1].fingering)
         assertEquals(1, score.dynamics.size)
         assertEquals("mp", score.dynamics[0].label)

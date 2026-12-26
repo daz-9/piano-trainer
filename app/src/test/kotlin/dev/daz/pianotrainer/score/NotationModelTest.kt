@@ -283,4 +283,22 @@ class NotationModelTest {
         assertEquals(0, prepared.steps[0].measureNumber)
         assertEquals(1, prepared.steps[1].measureNumber)
     }
+
+    @Test
+    fun chordNoteheadOffsetsDisplaceSecondsAndClusters() {
+        // Third (C4=28, E4=30): no offset
+        assertTrue(NotationMapper.computeChordNoteheadOffsets(listOf(28, 30), stemUp = true).isEmpty())
+
+        // Second (C4=28, D4=29) stem up: upper note shifts +1 (right)
+        val up = NotationMapper.computeChordNoteheadOffsets(listOf(28, 29), stemUp = true)
+        assertEquals(mapOf(29 to 1f), up)
+
+        // Second (C4=28, D4=29) stem down: lower note shifts -1 (left)
+        val down = NotationMapper.computeChordNoteheadOffsets(listOf(28, 29), stemUp = false)
+        assertEquals(mapOf(28 to -1f), down)
+
+        // Three-note cluster (C4=28, D4=29, E4=30) stem up: only middle note (D4) shifts right
+        val cluster = NotationMapper.computeChordNoteheadOffsets(listOf(28, 29, 30), stemUp = true)
+        assertEquals(mapOf(29 to 1f), cluster)
+    }
 }

@@ -25,6 +25,9 @@ object MuseScoreImporter {
         val tieStop: Boolean,
         val slurStart: Boolean,
         val slurEnd: Boolean,
+        val staccato: Boolean = false,
+        val accent: Boolean = false,
+        val fermata: Boolean = false,
     )
 
     fun import(
@@ -136,6 +139,7 @@ object MuseScoreImporter {
                     var tupletNum = 1
                     var tupletDen = 1
                     var pendingSlurStart = false
+                    var pendingFermata = false
 
                     for (child in childElements(voiceEl)) {
                         when (child.tagName) {
@@ -242,6 +246,10 @@ object MuseScoreImporter {
                                 cursorTick += durTicks
                             }
 
+                            "Fermata" -> {
+                                pendingFermata = true
+                            }
+
                             "Chord" -> {
                                 val isGrace = childElements(child).any {
                                     it.tagName.startsWith("appoggiatura") || it.tagName.startsWith("acciaccatura") || it.tagName.startsWith("grace")
@@ -252,6 +260,17 @@ object MuseScoreImporter {
                                 val dots = textOfFirst(child, "dots")?.toIntOrNull() ?: 0
                                 val durTicks = applyTuplet(durationTypeToTicks(durType, dots), tupletNum, tupletDen)
                                     .coerceAtLeast(1L)
+
+                                var chordStaccato = false
+                                var chordAccent = false
+                                var chordFermata = pendingFermata
+                                pendingFermata = false
+                                for (artEl in childElements(child, "Articulation")) {
+                                    val sub = textOfFirst(artEl, "subtype")?.lowercase().orEmpty()
+                                    if ("staccato" in sub) chordStaccato = true
+                                    if ("accent" in sub || "marcato" in sub) chordAccent = true
+                                    if ("fermata" in sub) chordFermata = true
+                                }
 
                                 val chordNotes = childElements(child, "Note")
                                 var slurConsumed = false
@@ -280,6 +299,9 @@ object MuseScoreImporter {
                                             tieStop = tieStop,
                                             slurStart = slurStartNow,
                                             slurEnd = false,
+                                            staccato = chordStaccato,
+                                            accent = chordAccent,
+                                            fermata = chordFermata,
                                         ),
                                     )
                                 }
@@ -336,6 +358,9 @@ object MuseScoreImporter {
                     tieStart = rn.tieStart,
                     slurStart = rn.slurStart,
                     slurEnd = rn.slurEnd,
+                    staccato = rn.staccato,
+                    accent = rn.accent,
+                    fermata = rn.fermata,
                 )
             }
             val hand = if (staffNum >= 2) HandAssignment.LEFT else HandAssignment.RIGHT

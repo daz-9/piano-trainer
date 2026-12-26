@@ -126,6 +126,10 @@ private object Smufl {
     const val REST_SIXTEENTH = "\uE4E7"
     const val PEDAL_DOWN = "\uE650"
     const val PEDAL_UP = "\uE655"
+    const val ACCENT_ABOVE = "\uE4A0"
+    const val ACCENT_BELOW = "\uE4A1"
+    const val FERMATA_ABOVE = "\uE4C0"
+    const val FERMATA_BELOW = "\uE4C1"
 }
 
 private data class NoteHitTarget(
@@ -753,11 +757,32 @@ private fun GrandStaffSystemRow(
                 val beatBucket = ((step.startTick - mStartTick) / beatTicks).toInt()
                 val shortNotesByClef = HashMap<StaffClef, MutableList<StemAnchor>>()
 
+                // Precompute per-clef stem direction and second-interval chord notehead offsets.
+                val stemUpByClef = HashMap<StaffClef, Boolean>()
+                val noteOffsetsByClef = HashMap<StaffClef, Map<Int, Float>>()
+                for (clef in listOf(StaffClef.TREBLE, StaffClef.BASS)) {
+                    val clefNotes = step.notes.filter { it.clef == clef }
+                    if (clefNotes.isEmpty()) continue
+                    val shift = if (clef == StaffClef.TREBLE) trebleShift else bassShift
+                    val midLine = if (clef == StaffClef.TREBLE) {
+                        NotationMapper.TREBLE_BOTTOM_LINE + 4
+                    } else {
+                        NotationMapper.BASS_BOTTOM_LINE + 4
+                    }
+                    val diatonics = clefNotes.map { it.spelled.diatonicIndex + shift }
+                    val avgDist = diatonics.map { it - midLine }.average()
+                    val clefStemUp = avgDist < 0.0
+                    stemUpByClef[clef] = clefStemUp
+                    noteOffsetsByClef[clef] = NotationMapper.computeChordNoteheadOffsets(diatonics, clefStemUp)
+                }
+
                 for (note in step.notes) {
                     val shift = if (note.clef == StaffClef.TREBLE) trebleShift else bassShift
                     val drawDiatonic = note.spelled.diatonicIndex + shift
                     val y = yForDiatonic(drawDiatonic, note.clef)
-                    noteHitTargets.add(NoteHitTarget(note.event, Offset(x, y), radius = staffSpacing * 2.2f))
+                    val noteOffsetUnits = noteOffsetsByClef[note.clef]?.get(drawDiatonic) ?: 0f
+                    val noteX = x + noteOffsetUnits * noteRx * 1.85f
+                    noteHitTargets.add(NoteHitTarget(note.event, Offset(noteX, y), radius = staffSpacing * 2.2f))
                     val color = when {
                         stepPos < activeIdx || snapshot.isComplete -> palette.noteCompleted
                         isActive && note.event.pitch in snapshot.matchedPitches -> palette.noteCorrect
@@ -773,8 +798,8 @@ private fun GrandStaffSystemRow(
                         val ly = yForDiatonic(lPos, note.clef)
                         drawLine(
                             color = if (isActive) color else palette.staffLine,
-                            start = Offset(x - noteRx * 1.55f, ly),
-                            end = Offset(x + noteRx * 1.55f, ly),
+                            start = Offset(noteX - noteRx * 1.55f, ly),
+                            end = Offset(noteX + noteRx * 1.55f, ly),
                             strokeWidth = 1.9f,
                         )
                     }
@@ -789,11 +814,12 @@ private fun GrandStaffSystemRow(
                             else -> naturalGlyph
                         }
                         val ayOff = if (hasBravura) 0f else staffSpacing * 0.5f
-                        drawContext.canvas.nativeCanvas.drawText(sym, x - noteRx * 1.95f, y + ayOff, accidentalPaint)
+                        val accX = minOf(x, noteX) - noteRx * 1.95f
+                        drawContext.canvas.nativeCanvas.drawText(sym, accX, y + ayOff, accidentalPaint)
                     }
 
                     drawNotehead(
-                        center = Offset(x, y),
+                        center = Offset(noteX, y),
                         rx = if (shape.isHollow) noteRx * 1.08f else noteRx,
                         ry = noteRy,
                         color = color,
@@ -803,26 +829,22 @@ private fun GrandStaffSystemRow(
                     )
 
                     if (shape.dotted) {
+                        val dotX = maxOf(x, noteX) + noteRx * 1.75f
                         drawCircle(
                             color = color,
                             radius = (staffSpacing * 0.16f).coerceAtLeast(2.5f),
-                            center = Offset(x + noteRx * 1.75f, y - staffSpacing * 0.15f),
+                            center = Offset(dotX, y - staffSpacing * 0.15f),
                         )
                     }
 
-                    val midLine = if (note.clef == StaffClef.TREBLE) {
-                        NotationMapper.TREBLE_BOTTOM_LINE + 4
-                    } else {
-                        NotationMapper.BASS_BOTTOM_LINE + 4
-                    }
-                    val stemUp = drawDiatonic < midLine
+                    val stemUp = stemUpByClef[note.clef] ?: (drawDiatonic < (if (note.clef == StaffClef.TREBLE) NotationMapper.TREBLE_BOTTOM_LINE + 4 else NotationMapper.BASS_BOTTOM_LINE + 4))
 
                     if (note.event.tieStart || note.event.slurStart || note.event.slurEnd) {
                         systemCurves.add(
                             CurveAnchor(
                                 clef = note.clef,
                                 pitch = note.event.pitch,
-                                x = x,
+                                x = noteX,
                                 y = y,
                                 above = !stemUp,
                                 tieStart = note.event.tieStart,
@@ -854,6 +876,63 @@ private fun GrandStaffSystemRow(
                         val topY = list.minOf { it.noteY }
                         val botY = list.maxOf { it.noteY }
                         drawLine(primary.color, Offset(primary.stemX, topY), Offset(primary.stemX, botY), strokeWidth = 2.3f)
+                    }
+                }
+
+                // Articulations (staccato dot, accent >, fermata) per clef on this step.
+                for (clef in listOf(StaffClef.TREBLE, StaffClef.BASS)) {
+                    val clefNotes = step.notes.filter { it.clef == clef }
+                    if (clefNotes.isEmpty()) continue
+                    val hasStacc = clefNotes.any { it.event.staccato }
+                    val hasAccent = clefNotes.any { it.event.accent }
+                    val hasFermata = clefNotes.any { it.event.fermata }
+                    if (!hasStacc && !hasAccent && !hasFermata) continue
+
+                    val shift = if (clef == StaffClef.TREBLE) trebleShift else bassShift
+                    val ys = clefNotes.map { yForDiatonic(it.spelled.diatonicIndex + shift, clef) }
+                    val clefStemUp = stemUpByClef[clef] ?: true
+                    // Articulations sit on the notehead side (below when stemUp, above when stemDown).
+                    val artBelow = clefStemUp
+                    var artY = if (artBelow) ys.max() + staffSpacing * 0.95f else ys.min() - staffSpacing * 0.95f
+                    val artColor = when {
+                        stepPos < activeIdx || snapshot.isComplete -> palette.noteCompleted
+                        isActive -> palette.noteExpected
+                        else -> palette.ink
+                    }
+
+                    if (hasStacc) {
+                        drawCircle(
+                            color = artColor,
+                            radius = (staffSpacing * 0.17f).coerceAtLeast(2.4f),
+                            center = Offset(x, artY),
+                        )
+                        artY += if (artBelow) staffSpacing * 0.85f else -staffSpacing * 0.85f
+                    }
+                    if (hasAccent) {
+                        if (hasBravura) {
+                            musicPaint.textSize = staffSpacing * 3.5f
+                            musicPaint.color = artColor.toArgb()
+                            val glyph = if (artBelow) Smufl.ACCENT_BELOW else Smufl.ACCENT_ABOVE
+                            drawContext.canvas.nativeCanvas.drawText(glyph, x, artY, musicPaint)
+                            musicPaint.color = palette.ink.toArgb()
+                        } else {
+                            val aw = staffSpacing * 0.55f
+                            val ah = staffSpacing * 0.28f
+                            drawLine(artColor, Offset(x - aw, artY - ah), Offset(x + aw, artY), strokeWidth = 2.0f)
+                            drawLine(artColor, Offset(x - aw, artY + ah), Offset(x + aw, artY), strokeWidth = 2.0f)
+                        }
+                    }
+                    if (hasFermata) {
+                        val staffTop = if (clef == StaffClef.TREBLE) trebleTopY else bassTopY
+                        val fermataY = minOf(staffTop - staffSpacing * 0.9f, ys.min() - staffSpacing * 1.4f)
+                        if (hasBravura) {
+                            musicPaint.textSize = staffSpacing * 3.8f
+                            musicPaint.color = artColor.toArgb()
+                            drawContext.canvas.nativeCanvas.drawText(Smufl.FERMATA_ABOVE, x, fermataY, musicPaint)
+                            musicPaint.color = palette.ink.toArgb()
+                        } else {
+                            drawCircle(artColor, radius = 2.5f, center = Offset(x, fermataY))
+                        }
                     }
                 }
 

@@ -417,6 +417,31 @@ object NotationMapper {
     }
 
     /**
+     * Standard music-engraving second-interval chord displacement:
+     * When two simultaneous notes on the same staff are 1 diatonic step apart (e.g. C4 + D4),
+     * shifts the displaced notehead horizontally (in notehead-width units: +1f right when stemUp,
+     * -1f left when stemDown) so they sit cleanly side-by-side instead of colliding.
+     */
+    fun computeChordNoteheadOffsets(diatonicIndices: List<Int>, stemUp: Boolean): Map<Int, Float> {
+        val unique = diatonicIndices.distinct()
+        if (unique.size <= 1) return emptyMap()
+        val ordered = if (stemUp) unique.sorted() else unique.sortedDescending()
+        val offsets = HashMap<Int, Float>()
+        var prevShifted = false
+        for (i in 1 until ordered.size) {
+            val prev = ordered[i - 1]
+            val cur = ordered[i]
+            if (kotlin.math.abs(cur - prev) == 1 && !prevShifted) {
+                offsets[cur] = if (stemUp) 1f else -1f
+                prevShifted = true
+            } else {
+                prevShifted = false
+            }
+        }
+        return offsets
+    }
+
+    /**
      * Returns diatonic indices where ledger lines must be drawn for a notehead on the given clef.
      */
     fun ledgerLinePositions(diatonicIndex: Int, clef: StaffClef): List<Int> {

@@ -27,6 +27,9 @@ data class NoteEvent(
     val tieStart: Boolean = false,
     val slurStart: Boolean = false,
     val slurEnd: Boolean = false,
+    val staccato: Boolean = false,
+    val accent: Boolean = false,
+    val fermata: Boolean = false,
 ) {
     val endTick: Long get() = startTick + durationTicks
     val endMs: Double get() = startMs + durationMs
