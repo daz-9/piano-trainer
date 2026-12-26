@@ -1,0 +1,6 @@
+- Added live free-play chord and interval detector in the practice readout
+- Added configurable scales, arpeggios, and triad drills generator
+- Added multi-voice per-voice stem directions, cue-sized slashed grace notes, and trill/mordent ornaments
+- Added long-press drag-and-drop moving of scores into folders
+- Disabled APK dependenciesInfo metadata block for F-Droid compatibility
+- Added Fastlane metadata for F-Droid listing

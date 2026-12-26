@@ -1,0 +1,18 @@
+Piano Trainer is a non-gamified, MIDI-only piano practice app designed for Android tablets in landscape mode. It connects to your digital piano over Bluetooth LE MIDI or USB MIDI—no microphone listening and no INTERNET permission.
+
+Designed and tested with a Roland FP-10 on a Samsung Galaxy Tab S9 FE+ (landscape, 2560x1600). Not tested on phones.
+
+Features:
+* Stationary grand-staff sheet music rendered with the Bravura SMuFL font (light or dark paper)
+* Live right/wrong MIDI feedback with wait-for-note verification and held-key protection
+* Written repeat barline and volta ending unrolling, plus multi-bar manual repeat loops
+* Toggleable note-duration tracking (sustain pedal / CC 64 aware) and minimum hit velocity cutoff
+* Hand separation (Both, Right, Left with split point), Tempo Guide with woodblock click, and Simple Mode
+* Live free-play chord and interval detector, plus scales, arpeggios, and triad drills
+* Direct import of MIDI (.mid/.midi), MusicXML (.musicxml/.xml/.mxl), and MuseScore (.mscz/.mscx)
+* Score library with search, sorting, nested folders, drag-and-drop moving, and non-destructive rename
+* Expressive notation: beaming, triplets, 8va/8vb, ties/slurs, dynamics, hairpins, staccato, accent, fermata, sustain pedal markings, multi-voice stems, grace notes, and ornaments (trills, mordents)
+* Auto-fingering overlay for MIDI files and long-press fingering edits (1-5) persisted per score
+* Built-in 24-voice piano synth (Grand / Felt) plus direct MIDI output back to your piano
+* SMF Type 0 recording, playback, rename, and export, plus Practice Insights with chord-spread and RH-LH sync timing
+* Material 3 Expressive themes (System / Dark / Light, 5 palettes including Dynamic Material You)
