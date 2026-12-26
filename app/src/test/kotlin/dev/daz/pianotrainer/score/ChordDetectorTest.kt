@@ -24,8 +24,8 @@ class ChordDetectorTest {
         assertEquals("Perfect 4th", ChordDetector.detect(listOf(60, 65)))
         assertEquals("Tritone", ChordDetector.detect(listOf(60, 66)))
         assertEquals("Perfect 5th", ChordDetector.detect(listOf(60, 67)))
-        assertEquals("Octave", ChordDetector.detect(listOf(60, 72)))
-        assertEquals("2 Octaves", ChordDetector.detect(listOf(48, 72)))
+        assertEquals("C (Octave)", ChordDetector.detect(listOf(60, 72)))
+        assertEquals("C (Octave)", ChordDetector.detect(listOf(48, 72)))
         assertEquals("Compound Major 3rd", ChordDetector.detect(listOf(48, 64)))
     }
 

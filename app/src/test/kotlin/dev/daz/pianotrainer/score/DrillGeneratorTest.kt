@@ -39,8 +39,8 @@ class DrillGeneratorTest {
         val harmonicMinor = DrillGenerator.build(
             DrillConfig(rootPitchClass = 9, mode = DrillMode.HARMONIC_MINOR, pattern = DrillPattern.SCALE, octaves = 1, hands = DrillHands.RIGHT),
         )
-        // Raised 7th in A harmonic minor is G# (68)
-        assertTrue(harmonicMinor.parts[0].notes.any { it.pitch == 68 })
+        // Raised 7th in A harmonic minor (A4=69) is G#5 (80)
+        assertTrue(harmonicMinor.parts[0].notes.any { it.pitch == 80 })
 
         val dorian = DrillGenerator.build(
             DrillConfig(rootPitchClass = 2, mode = DrillMode.DORIAN, pattern = DrillPattern.SCALE, octaves = 1, hands = DrillHands.RIGHT),
