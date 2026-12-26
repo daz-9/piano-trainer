@@ -147,7 +147,7 @@ fun ScoreLibraryScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Import .mid or MusicXML (.musicxml / .mxl) into ${currentFolder?.name ?: "Library"}.",
+                        text = "Import .mid, MusicXML (.musicxml / .mxl), or MuseScore (.mscz / .mscx) into ${currentFolder?.name ?: "Library"}.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

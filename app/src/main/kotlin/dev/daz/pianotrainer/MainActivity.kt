@@ -1,11 +1,16 @@
 package dev.daz.pianotrainer
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +32,7 @@ import dev.daz.pianotrainer.ui.ThemeMode
 import dev.daz.pianotrainer.ui.ThemePalette
 import dev.daz.pianotrainer.ui.ThemeSheet
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var scoreRepository: ScoreRepository
     private lateinit var prefsRepository: ScorePrefsRepository
     private lateinit var folderRepository: FolderRepository
+    private val pendingIncomingUri = MutableStateFlow<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +53,7 @@ class MainActivity : ComponentActivity() {
         scoreRepository = ScoreRepository(this)
         prefsRepository = ScorePrefsRepository(this)
         folderRepository = FolderRepository(this)
+        extractIncomingUri(intent)?.let { pendingIncomingUri.value = it }
 
         setContent {
             val scope = rememberCoroutineScope()
@@ -73,6 +81,25 @@ class MainActivity : ComponentActivity() {
             fun updateFolders(newState: FolderState) {
                 folderState = newState
                 scope.launch(Dispatchers.IO) { folderRepository.save(newState) }
+            }
+
+            val incomingUri by pendingIncomingUri.collectAsState()
+            LaunchedEffect(incomingUri) {
+                val uri = incomingUri ?: return@LaunchedEffect
+                pendingIncomingUri.value = null
+                val imported = withContext(Dispatchers.IO) { scoreRepository.importFromUri(uri) }
+                imported.onSuccess { entry ->
+                    scores = withContext(Dispatchers.IO) { scoreRepository.listScores() }
+                    val loaded = withContext(Dispatchers.IO) { runCatching { scoreRepository.loadScore(entry.id) } }
+                    loaded.onSuccess { score ->
+                        activeScore = entry.id to score
+                        importStatus = "Imported \"${entry.title}\""
+                    }.onFailure { err ->
+                        importStatus = "Imported but could not open: ${err.message}"
+                    }
+                }.onFailure { err ->
+                    importStatus = "Import failed: ${err.message ?: "unsupported score file"}"
+                }
             }
 
             PianoTrainerTheme(
@@ -234,6 +261,26 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractIncomingUri(intent)?.let { pendingIncomingUri.value = it }
+    }
+
+    private fun extractIncomingUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            else -> null
         }
     }
 

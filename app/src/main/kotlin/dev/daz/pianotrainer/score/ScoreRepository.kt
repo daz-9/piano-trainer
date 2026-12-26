@@ -34,7 +34,7 @@ class ScoreRepository(context: Context) {
             fileName = "built-in",
             isSample = true,
         )
-        val supportedExts = setOf("mid", "midi", "musicxml", "xml", "mxl")
+        val supportedExts = setOf("mid", "midi", "musicxml", "xml", "mxl", "mscz", "mscx")
         val imported = scoresDir.listFiles { f -> f.extension.lowercase() in supportedExts }
             .orEmpty()
             .sortedByDescending { it.lastModified() }
@@ -54,10 +54,8 @@ class ScoreRepository(context: Context) {
     }
 
     fun importFromUri(uri: Uri): Result<StoredScoreEntry> = runCatching {
-        val displayName = resolveDisplayName(uri) ?: "imported.mid"
-        val ext = displayName.substringAfterLast('.', "mid").lowercase().let {
-            if (it in setOf("mid", "midi", "musicxml", "xml", "mxl")) it else "mid"
-        }
+        val displayName = resolveDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "imported.mid"
+        val rawExt = displayName.substringAfterLast('.', "").lowercase()
         val cleanBase = displayName
             .substringBeforeLast('.')
             .replace(Regex("[^A-Za-z0-9._ -]"), "_")
@@ -66,6 +64,7 @@ class ScoreRepository(context: Context) {
 
         val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("Could not read selected file")
+        val ext = detectExtension(bytes, rawExt)
         val score = parseBytes(bytes, ext, cleanBase)
 
         val uniqueFile = File(scoresDir, "${UUID.randomUUID().toString().take(8)}_$cleanBase.$ext")
@@ -92,7 +91,24 @@ class ScoreRepository(context: Context) {
     private fun parseFile(file: File, fallbackTitle: String): Score =
         parseBytes(file.readBytes(), file.extension.lowercase(), fallbackTitle)
 
+    private fun detectExtension(bytes: ByteArray, rawExt: String): String {
+        val known = setOf("mid", "midi", "musicxml", "xml", "mxl", "mscz", "mscx")
+        if (rawExt in known) return rawExt
+        if (bytes.size >= 4 && bytes[0] == 'M'.code.toByte() && bytes[1] == 'T'.code.toByte() && bytes[2] == 'h'.code.toByte() && bytes[3] == 'd'.code.toByte()) {
+            return "mid"
+        }
+        if (MuseScoreImporter.looksLikeZip(bytes)) {
+            return if (MuseScoreImporter.zipContainsMscx(bytes)) "mscz" else "mxl"
+        }
+        val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8)
+        if ("<museScore" in head) return "mscx"
+        if ("<score-partwise" in head || "<?xml" in head) return "musicxml"
+        return "mid"
+    }
+
     private fun parseBytes(bytes: ByteArray, ext: String, fallbackTitle: String): Score = when (ext) {
+        "mscz" -> MuseScoreImporter.import(bytes, isCompressedMscz = true, fallbackTitle = fallbackTitle)
+        "mscx" -> MuseScoreImporter.import(bytes, isCompressedMscz = false, fallbackTitle = fallbackTitle)
         "mxl" -> MusicXmlImporter.import(bytes, isCompressedMxl = true, fallbackTitle = fallbackTitle)
         "musicxml", "xml" -> MusicXmlImporter.import(bytes, isCompressedMxl = false, fallbackTitle = fallbackTitle)
         else -> MidiFileImporter.import(bytes, fallbackTitle = fallbackTitle)
