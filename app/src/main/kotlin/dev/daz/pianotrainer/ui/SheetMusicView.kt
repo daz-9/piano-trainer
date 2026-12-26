@@ -475,7 +475,8 @@ private fun GrandStaffSystemRow(
         var prevTimeSig = sysTimeSig
         val systemCurves = mutableListOf<CurveAnchor>()
         val naturalGlyph = if (hasBravura) Smufl.NATURAL else "♮"
-        val pedalY = bassTopY + staffHeight + staffSpacing * 2.55f
+        val pedalY = (bassTopY + staffHeight + (verticalLayout.bottomHeadroomSp - 0.65f).coerceAtLeast(2.55f) * staffSpacing)
+            .coerceAtMost(h - staffSpacing * 0.45f)
         val pedalDownGlyph = if (hasBravura) Smufl.PEDAL_DOWN else "Ped."
         val pedalUpGlyph = if (hasBravura) Smufl.PEDAL_UP else "*"
         val measureByNum = prepared.measures.associateBy { it.number }
@@ -988,17 +989,44 @@ private fun GrandStaffSystemRow(
             }
         }
 
-        // Draw sustain pedal markings ("Ped." / release asterisk "*") below the bass staff.
+        // Draw sustain pedal markings ("Ped." / release asterisk "*") below the bass staff
+        // with horizontal collision avoidance so instant re-pedals (* immediately before Ped.) never overlap.
         if (score.pedalMarkings.isNotEmpty()) {
-            musicPaint.color = palette.pedal.toArgb()
-            musicPaint.textSize = if (hasBravura) staffSpacing * 3.1f else staffSpacing * 1.45f
-            for (pm in score.pedalMarkings) {
-                if (pm.tick < sysStartTick || pm.tick >= sysEndTick) continue
-                val px = tickToSystemX(pm.tick) ?: continue
-                val glyph = if (pm.isDown) pedalDownGlyph else pedalUpGlyph
-                drawContext.canvas.nativeCanvas.drawText(glyph, px, pedalY.coerceAtMost(h - staffSpacing * 0.4f), musicPaint)
+            val sysPedals = score.pedalMarkings
+                .filter { it.tick >= sysStartTick && it.tick < sysEndTick }
+                .mapNotNull { pm -> tickToSystemX(pm.tick)?.let { x -> pm to x } }
+            if (sysPedals.isNotEmpty()) {
+                val xs = FloatArray(sysPedals.size) { i -> sysPedals[i].second }
+                // For instant re-pedal (* followed immediately by Ped.), pull * left before Ped.
+                for (i in 0 until sysPedals.lastIndex) {
+                    val cur = sysPedals[i].first
+                    val next = sysPedals[i + 1].first
+                    val minSep = if (cur.isDown != next.isDown) staffSpacing * 2.55f else staffSpacing * 2.0f
+                    if (xs[i + 1] - xs[i] < minSep) {
+                        if (!cur.isDown && next.isDown) {
+                            xs[i] = (xs[i + 1] - minSep).coerceAtLeast(headerX + staffSpacing * 0.4f)
+                        } else {
+                            xs[i + 1] = (xs[i] + minSep).coerceAtMost(rightMargin - staffSpacing * 0.4f)
+                        }
+                    }
+                }
+                // Forward pass to guarantee no remaining horizontal overlap.
+                for (i in 1 until xs.size) {
+                    val prevDown = sysPedals[i - 1].first.isDown
+                    val curDown = sysPedals[i].first.isDown
+                    val minSep = if (prevDown || curDown) staffSpacing * 2.35f else staffSpacing * 1.6f
+                    if (xs[i] - xs[i - 1] < minSep) {
+                        xs[i] = (xs[i - 1] + minSep).coerceAtMost(rightMargin - staffSpacing * 0.4f)
+                    }
+                }
+                musicPaint.color = palette.pedal.toArgb()
+                musicPaint.textSize = if (hasBravura) staffSpacing * 3.1f else staffSpacing * 1.45f
+                for (i in sysPedals.indices) {
+                    val glyph = if (sysPedals[i].first.isDown) pedalDownGlyph else pedalUpGlyph
+                    drawContext.canvas.nativeCanvas.drawText(glyph, xs[i], pedalY, musicPaint)
+                }
+                musicPaint.color = palette.ink.toArgb()
             }
-            musicPaint.color = palette.ink.toArgb()
         }
     }
 }
