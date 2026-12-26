@@ -2,59 +2,48 @@
 
 Non-gamified, Kotlin-first, MIDI-only (BLE-MIDI primary + USB MIDI), tested on **Roland FP-10** and **Samsung Galaxy Tab S9 FE+ (SM-X610, `2560×1600 @ 60 Hz`)**.
 
+> See [docs/architecture.md](architecture.md) for the full file-by-file codebase map and invariants.
+
 ---
 
-## Implemented Features
+## Implemented Features (through `v0.2.0`)
 
-### MIDI Transport & Hardware
-- **BLE-MIDI & USB MIDI** (`MidiConnectionManager`) — in-app BLE-MIDI scanner/connector with auto-reconnect, USB MIDI hot-plug (`MidiManager.DeviceCallback`), Running Status, Note-On velocity `0` as Note-Off, CC 64 sustain pedal, system real-time filtering, raw MIDI debug log, and clean disconnect handling.
-- **MIDI Output to Piano** — `openInputPort(0)` sends live Note-On/Off + panic All Notes Off (CC 123 / CC 64 = 0) so both Tempo Guide and saved Takes can play back through the **FP-10 speakers** (`Out: FP-10`) or the tablet (`Out: Tablet`).
+### MIDI Transport, Input & Hardware
+- **BLE-MIDI & USB MIDI** (`MidiConnectionManager`) — in-app BLE-MIDI scanner/connector with auto-reconnect, USB MIDI hot-plug, Running Status, Note-On velocity `0` as Note-Off, CC 64 sustain pedal, system real-time filtering, raw MIDI debug log, and `sensorLandscape` + `configChanges` orientation lock so rotation never drops BLE.
+- **Minimum Hit Velocity Cutoff** (`GlobalSettingsSheet`) — configurable `1`–`64` slider to ignore accidental light key brushes on weighted keyboards.
+- **MIDI Output to Piano** — `openInputPort(0)` sends live Note-On/Off + All Notes Off (CC 123 / CC 64 = 0) so both Tempo Guide and saved Takes can play through the **FP-10 speakers** (`Out: FP-10`) or the tablet (`Out: Tablet`).
 - **Live 88-key Visualizer** (`PianoKeyboardView`) — velocity-colored active keys and sustain indicator.
 
 ### Score Library, Formats & Organization
-- **M3E Score Library** (`ScoreLibraryScreen`) with search and nested virtual folders (`FolderTree` / `FolderRepository`: create, nest, move scores in/out, delete).
-- **Non-destructive Score Rename** — tap the score title (`Title ✎`) in the practice screen to override its display title without touching the underlying file.
-- **Importers** — Standard MIDI Files (`.mid` / `.midi`, Type 0 & 1 via `ktmidi:0.12.0`), MusicXML (`.musicxml` / `.xml`), and compressed MusicXML (`.mxl`). Handles cross-track time/key signature deduplication and CC 64 sustain pedal parsing.
-- **Track & Hand Assignment** (`TrackAssignmentSheet`) — assign each track to Right Hand, Left Hand, Both (with configurable split point), or Mute.
+- **M3E Score Library** (`ScoreLibraryScreen`) with search, nested virtual folders (`FolderTree` / `FolderRepository`), and non-destructive score rename (`Title ✎`).
+- **Importers** — Standard MIDI Files (`.mid`/`.midi`), MusicXML (`.musicxml`/`.xml`), compressed MusicXML (`.mxl`), and direct **MuseScore (`.mscz`/`.mscx`, v3 & v4)** with magic-byte/ZIP auto-detection.
+- **Android "Open With" & Share Integration** — `ACTION_VIEW` + `ACTION_SEND` (`singleTop`) opens `.mid`, `.mxl`, `.musicxml`, `.xml`, `.mscz`, `.mscx` directly into practice.
+- **Track & Hand Assignment** (`TrackAssignmentSheet`) — Right Hand, Left Hand, Both (with split point), or Mute.
 
 ### Sheet-Music Rendering & Engraving
-- **Stationary white-paper grand staff** (`SheetMusicView`, `#FAF8F3`) inside a dark-first landscape music-stand layout (`FLAG_KEEP_SCREEN_ON`).
-- **Bundled Bravura SMuFL font** (`Bravura.otf`, SIL OFL) for clefs, noteheads, accidentals (including mid-measure natural signs and barline resets), rests, and pedal marks.
-- **Dynamic staff layout & cross-staff cleffing** — `NotationMapper.chooseClef(pitch, hand)` moves extreme LH/RH notes onto the opposite staff without breaking logical hand filtering; `SystemVerticalLayout.compute` grows row height dynamically so high/low ledger lines never clip.
-- **Automatic `8va` / `8vb` octave brackets** (`NotationMapper.planOctavaShifts`).
-- **Eighth/sixteenth beaming & triplet detection** — time-signature-aware beat grouping with `3` numerals on triplet beams (eighth & quarter triplets).
-- **Duration-aware inline rests** (whole, half, quarter, eighth, sixteenth).
-- **Mid-piece key & time signature changes** rendered inline at the measure where they occur.
-- **MusicXML ties, slurs & dynamics** (`p`, `mf`, `f`, etc.), **hairpin wedges** (`<` / `>`), and **sustain pedal markings** (`Ped.` / `*`).
-- **Fingering** — MusicXML `<fingering>` support, visual-only DP **Auto-Fingering** overlay for `.mid` files (does not reset jumps, repeats, or hand filters), and **long-press any note** to edit/clear `1`–`5` overrides persisted per score.
+- **Stationary white-paper (or optional dark-paper) grand staff** (`SheetMusicView`, `Bravura.otf` SMuFL) inside a landscape music-stand layout (`FLAG_KEEP_SCREEN_ON`).
+- **Rhythmic beat spacing, per-staff rest planning (`MeasureRestPlanner`), & pickup/anacrusis measures** (`MeasureBoundary`), plus empty-measure preservation.
+- **Dynamic staff layout & cross-staff cleffing** (`NotationMapper.chooseClef`, `SystemVerticalLayout.compute`), **second-interval chord notehead offsetting** (`computeChordNoteheadOffsets`), and automatic **`8va` / `8vb`** octave brackets.
+- **Eighth/sixteenth beaming & triplet detection** (`3` numerals), mid-measure accidental tracking + natural signs, mid-piece key/time signature changes.
+- **Expressive markings** — ties, slurs, dynamics, **staccato dots, accents (`>`), fermatas (`𝄐`)**, **hairpin wedges** (`<`/`>` from MusicXML/MuseScore or inferred from MIDI velocity ramps), collision-free **sustain pedal markings** (`Ped.`/`*`), and **repeat barlines (`|: :|`) + volta ending brackets (`1.`, `2.`)**.
+- **Fingering** — MusicXML & MuseScore fingerings, visual-only DP **Auto-Fingering** overlay for `.mid`, and **long-press any note** to edit/clear `1`–`5` overrides persisted per score.
 
-### Practice Engine, Audio & Insights
-- **Wait-for-note verification** with calm right/wrong visual feedback and held-key protection so newly held notes from the previous chord don't trigger false errors.
-- **Simple Mode** — hides both the bottom piano keyboard and sustain strip for maximum sheet-music focus.
-- **Multi-bar Repeat Selection** — toggle Repeat, highlight start/end bars, confirm loop; tap any bar outside Repeat mode to jump directly.
-- **Tempo Guide** — speed slider (`25%`–`120%`), visual beat pulse, optional woodblock **Click**, and plain **RhythmTracker** readout (`Timing: +12 ms · ok / early / late`, ±85 ms on-time window).
-- **Direct Top-Bar Play / ■ Stop** — play/stop scores straight from the top bar without opening `Tools`.
-- **Built-in Pure-Kotlin Piano Synth** (`SimplePianoSynth`, 24-voice, `44.1 kHz`) with persisted **`Grand` / `Felt`** voice toggle (`Grand` default: 6 partials, subtle unison string detune, crisper attack, longer bass decay).
-- **MIDI Recording & Takes** (`RecordingsSheet`) — record SMF Type 0 takes (`yyyy-MM-ddTHH-mm-ssZ_ScoreName.mid`), rename, export, delete, and preview with synced piano visualization + Tablet/FP-10 audio output.
-- **Practice Insights & Offline Coach** (`PracticeInsights`, `PracticeHistoryRepository`, `PracticeCoach`, `TroubleSpotsSheet`) — persistent per-score mistake/hesitation history and 1-tap drill prescriptions.
-- **Adaptive launcher icon** and layered `BackHandler` navigation (back returns up the stack instead of killing the app).
+### Practice Engine, Gestures, Audio & Themes
+- **Wait-for-note verification** with held-key protection, Simple Mode (hides piano + sustain strip), multi-bar Repeat loops, Tempo Guide (`25%`–`120%`, visual beat pulse, woodblock **Click**, `RhythmTracker` timing readout), and direct top-bar **Play / ■ Stop**.
+- **Sheet-Music Gestures** — **Single tap** = jump to measure (or pick loop bars), **Double tap** = Quick Settings popup, **Triple tap** = start Repeat bar selection on that bar, **Long press** = edit note fingering.
+- **Built-in Pure-Kotlin Piano Synth** (`SimplePianoSynth`, 24-voice, `44.1 kHz`) with persisted **`Grand` / `Felt`** voices.
+- **Themes & Appearance** (`AppTheme`, `GlobalSettingsSheet`) — `System` / `Dark` / `Light` modes, 5 M3E palettes (`Slate`, `Sage`, `Amber`, `Plum`, Android 12+ `Dynamic`), plus independent White/Dark Sheet Paper toggle.
+- **MIDI Recording & Takes** (`RecordingsSheet`) — record SMF Type 0 takes (`yyyy-MM-ddTHH-mm-ssZ_ScoreName.mid`), rename, export, delete, and preview with synced keyboard + Tablet/FP-10 audio.
+- **Practice Insights & Offline Coach** (`PracticeInsights`, `PracticeHistoryRepository`, `PracticeCoach`, `TroubleSpotsSheet`).
 
 ---
 
 ## Remaining Roadmap (Most → Least Impactful)
 
-1. **Cross-piece Insights & chord-spread / RH–LH sync timing** — aggregate recurring weaknesses across all pieces (key signatures, bass-clef ledger lines, wide leaps, LH vs RH asymmetry) and measure millisecond gap between the first and last note of simultaneous chords using `timestampNanos`.
-2. **Score Library sort options** — sort by recently practiced, BPM, or key in `ScoreLibraryScreen`.
-3. **Live free-play chord & interval detector** — quiet readout ("what chord am I holding?").
-4. **Scales, arpeggios & chord drills** — configurable root, mode, octave range, and hands.
-5. **Drag-and-drop folders** — optional upgrade on top of `⋮ → Move to folder…`.
-6. **Real SoundFont (`.sf2`) playback** — low priority now that the `Grand` synth and **Out: FP-10** MIDI output both work.
-7. **Direct MuseScore `.mscz` import** — low priority (MuseScore already exports `.mxl` / `.musicxml` / `.mid`).
-8. **Optional BYO-key LLM summary** — only if conversational natural-language tips are ever wanted (sends compact JSON stats only).
-
----
-
-## Build & Maintenance
-- **R8 Release Build** — `isMinifyEnabled = true`, `isShrinkResources = true`, tuned `app/proguard-rules.pro`.
-- **CI Hygiene** — GitHub Actions bumped to Node 24-native majors (`actions/checkout@v7`, `actions/setup-java@v6`, `gradle/actions/setup-gradle@v6`, `actions/upload-artifact@v7`).
-- **M3E 1.5.0 Deprecations** — migrated bottom sheets to `rememberBottomSheetState` and sliders to `SliderState`.
+1. **Score Library sort options** — sort by recently practiced, title, BPM, or key in `ScoreLibraryScreen`.
+2. **Cross-piece Insights & chord-spread / RH–LH sync timing** — aggregate recurring weaknesses across all pieces and measure millisecond spread on simultaneous chords using `timestampNanos`.
+3. **Repeat barline playback/practice unrolling** — optionally unroll `|: :|` and `1.`/`2.` endings in practice/playback order.
+4. **Live free-play chord & interval detector** — quiet readout ("what chord am I holding?").
+5. **Scales, arpeggios & chord drills** — configurable root, mode, octave range, and hands.
+6. **Drag-and-drop folders** — optional upgrade over `⋮ → Move to folder…`.
+7. **Real SoundFont (`.sf2`) playback & optional BYO-key LLM tips** — low priority.

@@ -30,6 +30,7 @@ A non-gamified, Kotlin-first Android piano learning app focused on **Bluetooth L
 ![Score Library](docs/screenshots/score-library.png)
 
 See [AGENTS.md](AGENTS.md) for architecture, device facts, Roland FP-10 BLE-MIDI notes, and engineering rules.
+See [docs/architecture.md](docs/architecture.md) for the complete file-by-file codebase map, data flows, and invariants.
 See [docs/roadmap.md](docs/roadmap.md) for the full implemented feature list and remaining roadmap.
 See [docs/file-formats.md](docs/file-formats.md) for supported MIDI and MusicXML formats.
 

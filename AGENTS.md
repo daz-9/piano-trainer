@@ -2,6 +2,8 @@
 
 A **non-gamified, Kotlin-first Android piano learning app** built around **real MIDI keyboard input** (primary focus: **Bluetooth LE MIDI**; secondary: **USB MIDI**), tested on a **Roland FP-10** and a **Samsung Galaxy Tab S9 FE+ (SM-X610)**.
 
+> **New to this codebase?** Read [docs/architecture.md](docs/architecture.md) first — it maps every file, data flow, "where to edit" lookup, and M3/MIDI/Compose invariant so you don't have to scan the whole repo.
+
 ---
 
 ## 1. Product Philosophy & Scope
@@ -57,27 +59,31 @@ Do not guess or re-verify these unless targeting a different device:
 
 ---
 
-## 3. Repository Layout (Target)
+## 3. Repository Layout
 
 ```text
 piano-trainer/
-├── AGENTS.md
-├── README.md
-├── .gitignore
-├── .github/workflows/       # CI APK build (GitHub Actions, JDK 17 + Gradle)
-├── docs/                    # Architecture notes, MIDI/FP-10 test notes
+├── AGENTS.md                # Product rules, device facts, hard constraints
+├── README.md                # Public overview, screenshots, gestures, license
+├── LICENSE                  # GNU GPL v3.0
+├── .github/workflows/       # CI (fast Debug on push; R8 Release + GitHub Release on v* tags)
+├── docs/
+│   ├── architecture.md      # Full codebase map, data flows, invariants & gotchas
+│   ├── file-formats.md      # MIDI / MusicXML / MuseScore format notes
+│   ├── roadmap.md           # Implemented feature inventory & remaining roadmap
+│   └── screenshots/         # Status-bar-free tablet screenshots
 └── app/
-    └── src/main/
-        ├── AndroidManifest.xml
-        ├── kotlin/          # Kotlin source (midi/, theory/, practice/, ui/)
-        └── res/
+    ├── build.gradle.kts     # AGP 9.1.0, Compose M3E 1.5.0, ktmidi 0.12.0, R8 release config
+    ├── proguard-rules.pro   # R8 keep rules
+    └── src/
+        ├── main/
+        │   ├── AndroidManifest.xml       # sensorLandscape, configChanges, ACTION_VIEW/SEND filters
+        │   ├── assets/fonts/Bravura.otf  # Bundled SMuFL music font (+ OFL.txt)
+        │   └── kotlin/dev/daz/pianotrainer/  # MainActivity, midi/, audio/, score/, ui/
+        └── test/kotlin/dev/daz/pianotrainer/ # 14 JUnit4 unit test suites
 ```
 
-Suggested Kotlin package split under `app/src/main/kotlin/`:
-- `midi/` — `MidiConnectionManager`, BLE-MIDI scanner/connector, USB MIDI listener, `MidiMessageParser`, unified `MidiEvent` flow (`NoteOn`, `NoteOff`, `ControlChange`).
-- `theory/` — Pitch/MIDI note math, intervals, scales, chords, key signatures, enharmonic spelling.
-- `practice/` — Non-gamified session engine (wait-for-note, free play monitor, tempo/metronome, A-B looping, hands L/R/Both).
-- `ui/` — Landscape-first Jetpack Compose screens (device connection bar/sheet, piano keyboard view, grand staff/notation view, practice controls).
+See [docs/architecture.md](docs/architecture.md) for the full file-by-file breakdown and "Where to Edit" table.
 
 ---
 
@@ -85,10 +91,11 @@ Suggested Kotlin package split under `app/src/main/kotlin/`:
 
 This Termux environment has `openjdk-17` (`17.0.21.1`), `openjdk-21` (`21.0.13.1`, current default), and `kotlin` (`2.5.0` / `kotlinc`) installed locally for fast pure-Kotlin checks and unit tests. It does **not** have Gradle or the Android SDK/build-tools installed locally. Two supported build paths:
 
-1. **GitHub Actions (recommended — matches `hyprland-android-native`):**
+1. **GitHub Actions (recommended):**
    - `ubuntu-latest`, `actions/checkout@v7`, `actions/setup-java@v6` (Temurin JDK 17), `gradle/actions/setup-gradle@v6`, `actions/upload-artifact@v7`.
-   - Upload debug and R8 release APKs as artifacts (both currently signed with `ANDROID_DEBUG_KEYSTORE_B64` for in-place `pm install -r`).
-   - Pull on tablet with `gh` and install via `rish -c 'pm install -r app-debug.apk'`.
+   - Every `push` / `pull_request` runs combined `:app:testDebugUnitTest :app:assembleDebug` (~1m15s) for fast iteration.
+   - Pushing a `v*` tag (or manual `workflow_dispatch` with `build_release=true`) builds the R8 Release APK (`~3.7 MB`) and auto-publishes a GitHub Release on tags.
+   - Pull on tablet with `gh run download` into `$TMPDIR` and install in place via `rish -c 'pm install -r ...'`.
 2. **Local on-device Termux build (optional):**
    - Install `gradle`, `aapt2`, `d8`, `apksigner`, `android-tools` via `pkg`, plus Android SDK `platforms;android-36` and `build-tools`. (`openjdk-17`, `openjdk-21`, and `kotlin` are already installed.)
    - Heavier on tablet RAM/storage and slower than CI, especially for Jetpack Compose / AGP.
