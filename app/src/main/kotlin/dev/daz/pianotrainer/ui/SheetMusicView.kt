@@ -18,7 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -173,6 +177,7 @@ fun SheetMusicView(
     onMeasureTapped: ((Int) -> Unit)? = null,
     onNoteLongPressed: ((dev.daz.pianotrainer.score.NoteEvent) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
+    onTripleTap: ((Int?) -> Unit)? = null,
 ) {
     val palette = if (darkSheet) DarkSheetPalette else LightSheetPalette
     if (steps.isEmpty()) {
@@ -294,6 +299,7 @@ fun SheetMusicView(
                 onMeasureTapped = onMeasureTapped,
                 onNoteLongPressed = onNoteLongPressed,
                 onDoubleTap = onDoubleTap,
+                onTripleTap = onTripleTap,
                 labelPaint = labelPaint,
                 timeSigPaint = timeSigPaint,
                 musicPaint = musicPaint,
@@ -325,6 +331,7 @@ private fun GrandStaffSystemRow(
     onMeasureTapped: ((Int) -> Unit)?,
     onNoteLongPressed: ((dev.daz.pianotrainer.score.NoteEvent) -> Unit)?,
     onDoubleTap: (() -> Unit)?,
+    onTripleTap: ((Int?) -> Unit)?,
     labelPaint: Paint,
     timeSigPaint: Paint,
     musicPaint: Paint,
@@ -350,9 +357,20 @@ private fun GrandStaffSystemRow(
     }
     val measureHitBoxes = remember { mutableListOf<Pair<Int, Rect>>() }
     val noteHitTargets = remember { mutableListOf<NoteHitTarget>() }
+    val currentIsSelectingLoop by rememberUpdatedState(isSelectingLoop)
     val currentOnMeasureTapped by rememberUpdatedState(onMeasureTapped)
     val currentOnNoteLongPressed by rememberUpdatedState(onNoteLongPressed)
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
+    val currentOnTripleTap by rememberUpdatedState(onTripleTap)
+    val tapScope = rememberCoroutineScope()
+    val maxMultiTapSlopPx = with(density) { 64.dp.toPx() }
+    val tapState = remember {
+        object {
+            var count = 0
+            var lastOffset = Offset.Zero
+            var job: Job? = null
+        }
+    }
 
     Canvas(
         modifier = Modifier
@@ -363,10 +381,33 @@ private fun GrandStaffSystemRow(
                 detectTapGestures(
                     onTap = { offset ->
                         val hit = measureHitBoxes.firstOrNull { (_, rect) -> rect.contains(offset) }
-                        if (hit != null) currentOnMeasureTapped?.invoke(hit.first)
-                    },
-                    onDoubleTap = {
-                        currentOnDoubleTap?.invoke()
+                        if (currentIsSelectingLoop) {
+                            tapState.job?.cancel()
+                            tapState.count = 0
+                            if (hit != null) currentOnMeasureTapped?.invoke(hit.first)
+                            return@detectTapGestures
+                        }
+
+                        tapState.job?.cancel()
+                        val withinSlop = tapState.count > 0 && (offset - tapState.lastOffset).getDistance() <= maxMultiTapSlopPx
+                        tapState.count = if (withinSlop) tapState.count + 1 else 1
+                        tapState.lastOffset = offset
+
+                        if (tapState.count >= 3) {
+                            tapState.count = 0
+                            currentOnTripleTap?.invoke(hit?.first)
+                        } else {
+                            val expectedCount = tapState.count
+                            val hitMeasure = hit?.first
+                            tapState.job = tapScope.launch {
+                                delay(260L)
+                                tapState.count = 0
+                                when (expectedCount) {
+                                    1 -> if (hitMeasure != null) currentOnMeasureTapped?.invoke(hitMeasure)
+                                    2 -> currentOnDoubleTap?.invoke()
+                                }
+                            }
+                        }
                     },
                     onLongPress = { offset ->
                         val cb = currentOnNoteLongPressed ?: return@detectTapGestures

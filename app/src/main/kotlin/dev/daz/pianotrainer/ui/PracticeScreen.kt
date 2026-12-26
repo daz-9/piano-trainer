@@ -477,6 +477,11 @@ fun PracticeScreen(
                 onDoubleTap = {
                     if (!isSelectingLoop) showQuickSettings = true
                 },
+                onTripleTap = { tappedBar ->
+                    val startBar = tappedBar ?: snapshot.currentMeasure
+                    pendingLoopRange = activeLoopRange ?: (startBar..startBar)
+                    isSelectingLoop = true
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
