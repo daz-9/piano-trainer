@@ -194,4 +194,37 @@ class MusicXmlImporterTest {
         assertEquals(true, n.accent)
         assertEquals(true, n.fermata)
     }
+
+    @Test
+    fun parsesRepeatBarlinesAndVoltaEndings() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <barline location="left"><repeat direction="forward"/></barline>
+                  <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><staff>1</staff></note>
+                </measure>
+                <measure number="2">
+                  <barline location="left"><ending number="1" type="start"/></barline>
+                  <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><staff>1</staff></note>
+                  <barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline>
+                </measure>
+                <measure number="3">
+                  <barline location="left"><ending number="2" type="start"/></barline>
+                  <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><staff>1</staff></note>
+                  <barline location="right"><ending number="2" type="discontinue"/></barline>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+        val score = MusicXmlImporter.import(xml.toByteArray(Charsets.UTF_8), isCompressedMxl = false)
+        assertEquals(3, score.repeatInfos.size)
+        assertEquals(true, score.repeatInfos[0].repeatStart)
+        assertEquals("1.", score.repeatInfos[1].voltaLabel)
+        assertEquals(true, score.repeatInfos[1].repeatEnd)
+        assertEquals("2.", score.repeatInfos[2].voltaLabel)
+    }
 }

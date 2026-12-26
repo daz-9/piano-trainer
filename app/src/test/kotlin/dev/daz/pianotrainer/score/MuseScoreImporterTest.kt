@@ -36,7 +36,10 @@ class MuseScoreImporterTest {
                 </voice>
               </Measure>
               <Measure>
+                <startRepeat/>
+                <endRepeat>2</endRepeat>
                 <voice>
+                  <Spanner type="Volta"><Volta><endings>1</endings></Volta><next><location><measures>1</measures></location></next></Spanner>
                   <Spanner type="HairPin"><prev><location><measures>-1</measures></location></prev></Spanner>
                   <Chord>
                     <durationType>half</durationType>
@@ -100,6 +103,10 @@ class MuseScoreImporterTest {
         assertEquals(2, score.pedalMarkings.size)
         assertTrue(score.pedalMarkings[0].isDown)
         assertFalse(score.pedalMarkings[1].isDown)
+        assertEquals(1, score.repeatInfos.size)
+        assertTrue(score.repeatInfos[0].repeatStart)
+        assertTrue(score.repeatInfos[0].repeatEnd)
+        assertEquals("1.", score.repeatInfos[0].voltaLabel)
     }
 
     @Test

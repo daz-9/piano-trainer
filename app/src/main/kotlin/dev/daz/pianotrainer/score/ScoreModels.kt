@@ -108,6 +108,18 @@ data class MeasureBoundary(
     val lengthTicks: Long,
 )
 
+/**
+ * Repeat barline and volta (1st/2nd ending) markings attached to a measure number.
+ */
+data class MeasureRepeatInfo(
+    val measureNumber: Int,
+    val repeatStart: Boolean = false,
+    val repeatEnd: Boolean = false,
+    val voltaLabel: String? = null,
+    val voltaStart: Boolean = false,
+    val voltaEnd: Boolean = false,
+)
+
 data class Score(
     val title: String,
     val smfFormat: Int,
@@ -122,6 +134,7 @@ data class Score(
     val pedalMarkings: List<PedalMarking> = emptyList(),
     val hairpins: List<HairpinMarking> = emptyList(),
     val measureBoundaries: List<MeasureBoundary> = emptyList(),
+    val repeatInfos: List<MeasureRepeatInfo> = emptyList(),
 ) {
     val initialBpm: Double
         get() = tempoChanges.firstOrNull()?.bpm ?: 120.0

@@ -94,6 +94,7 @@ object MusicXmlImporter {
         val pedalMarkings = mutableListOf<PedalMarking>()
         val hairpins = mutableListOf<HairpinMarking>()
         val measureBoundaries = mutableListOf<MeasureBoundary>()
+        val repeatInfos = mutableListOf<MeasureRepeatInfo>()
         var openWedge: Pair<Long, Boolean>? = null // (startTick, isCrescendo)
         val notesByStaff = LinkedHashMap<Int, MutableList<RawNote>>()
         var maxTick = 0L
@@ -106,11 +107,42 @@ object MusicXmlImporter {
             var lastNoteStartTick = 0L
 
             var measureSeq = 0
+            var activeVoltaLabel: String? = null
             for (measureEl in childElements(partEl, "measure")) {
                 val measureStartTick = cursorTick
                 var measureMaxTick = cursorTick
+                var mRepeatStart = false
+                var mRepeatEnd = false
+                var mVoltaStart = false
+                var mVoltaEnd = false
+                var mVoltaLabel: String? = activeVoltaLabel
                 for (child in childElements(measureEl)) {
                     when (child.tagName) {
+                        "barline" -> if (partIdx == 0) {
+                            for (rep in childElements(child, "repeat")) {
+                                when (rep.getAttribute("direction").lowercase()) {
+                                    "forward" -> mRepeatStart = true
+                                    "backward" -> mRepeatEnd = true
+                                }
+                            }
+                            for (ending in childElements(child, "ending")) {
+                                val type = ending.getAttribute("type").lowercase()
+                                val numAttr = ending.getAttribute("number").trim()
+                                val text = ending.textContent?.trim()?.takeIf { it.isNotEmpty() }
+                                val label = text ?: if (numAttr.isNotEmpty()) "$numAttr." else "1."
+                                when (type) {
+                                    "start" -> {
+                                        activeVoltaLabel = label
+                                        mVoltaLabel = label
+                                        mVoltaStart = true
+                                    }
+                                    "stop", "discontinue" -> {
+                                        mVoltaEnd = true
+                                        activeVoltaLabel = null
+                                    }
+                                }
+                            }
+                        }
                         "attributes" -> {
                             textOfFirst(child, "divisions")?.toIntOrNull()?.takeIf { it > 0 }?.let {
                                 divisions = it
@@ -261,6 +293,18 @@ object MusicXmlImporter {
                             lengthTicks = measureMaxTick - measureStartTick,
                         ),
                     )
+                    if (mRepeatStart || mRepeatEnd || mVoltaLabel != null) {
+                        repeatInfos.add(
+                            MeasureRepeatInfo(
+                                measureNumber = num,
+                                repeatStart = mRepeatStart,
+                                repeatEnd = mRepeatEnd,
+                                voltaLabel = mVoltaLabel,
+                                voltaStart = mVoltaStart,
+                                voltaEnd = mVoltaEnd,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -324,6 +368,7 @@ object MusicXmlImporter {
             pedalMarkings = pedalMarkings.sortedBy { it.tick },
             hairpins = hairpins.sortedBy { it.startTick },
             measureBoundaries = measureBoundaries,
+            repeatInfos = repeatInfos,
         )
     }
 

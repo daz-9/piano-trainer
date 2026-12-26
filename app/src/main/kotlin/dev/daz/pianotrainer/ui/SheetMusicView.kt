@@ -533,6 +533,7 @@ private fun GrandStaffSystemRow(
         val pedalUpGlyph = if (hasBravura) Smufl.PEDAL_UP else "*"
         val measureByNum = prepared.measures.associateBy { it.number }
         val measureLenByNum = prepared.measures.associate { it.number to it.lengthTicks }
+        val repeatByNum = score.repeatInfos.associateBy { it.measureNumber }
 
         fun tickToSystemX(tick: Long): Float? {
             for (cIdx in sysMeasures.indices) {
@@ -579,16 +580,56 @@ private fun GrandStaffSystemRow(
             labelPaint.textSize = (staffSpacing * 1.05f).coerceIn(15f, 22f)
             drawContext.canvas.nativeCanvas.drawText(mNum.toString(), mStartX + 6f, trebleTopY - staffSpacing * 0.55f, labelPaint)
 
-            // Barline at end of measure
-            drawLine(
-                color = palette.barLine,
-                start = Offset(mEndX, trebleTopY),
-                end = Offset(mEndX, bassTopY + staffHeight),
-                strokeWidth = if (mNum == lastMeasureNumber) 3.8f else 1.8f,
-            )
+            val repInfo = repeatByNum[mNum]
+            val dotR = (staffSpacing * 0.17f).coerceAtLeast(2.4f)
+
+            // Repeat start barline (|:) at start of measure
+            if (repInfo?.repeatStart == true) {
+                drawLine(palette.barLine, Offset(mStartX + 2.5f, trebleTopY), Offset(mStartX + 2.5f, bassTopY + staffHeight), strokeWidth = 5.0f)
+                drawLine(palette.barLine, Offset(mStartX + 9.5f, trebleTopY), Offset(mStartX + 9.5f, bassTopY + staffHeight), strokeWidth = 1.8f)
+                val dotX = mStartX + 15.5f
+                for (topY in listOf(trebleTopY, bassTopY)) {
+                    drawCircle(palette.barLine, radius = dotR, center = Offset(dotX, topY + staffSpacing * 1.5f))
+                    drawCircle(palette.barLine, radius = dotR, center = Offset(dotX, topY + staffSpacing * 2.5f))
+                }
+            }
+
+            // Barline (or repeat end :|) at end of measure
+            if (repInfo?.repeatEnd == true) {
+                val dotX = mEndX - 15.5f
+                for (topY in listOf(trebleTopY, bassTopY)) {
+                    drawCircle(palette.barLine, radius = dotR, center = Offset(dotX, topY + staffSpacing * 1.5f))
+                    drawCircle(palette.barLine, radius = dotR, center = Offset(dotX, topY + staffSpacing * 2.5f))
+                }
+                drawLine(palette.barLine, Offset(mEndX - 9.5f, trebleTopY), Offset(mEndX - 9.5f, bassTopY + staffHeight), strokeWidth = 1.8f)
+                drawLine(palette.barLine, Offset(mEndX - 2.5f, trebleTopY), Offset(mEndX - 2.5f, bassTopY + staffHeight), strokeWidth = 5.0f)
+            } else {
+                drawLine(
+                    color = palette.barLine,
+                    start = Offset(mEndX, trebleTopY),
+                    end = Offset(mEndX, bassTopY + staffHeight),
+                    strokeWidth = if (mNum == lastMeasureNumber) 3.8f else 1.8f,
+                )
+            }
+
+            // Volta (1st / 2nd ending) bracket above the treble staff
+            val voltaLabel = repInfo?.voltaLabel
+            if (voltaLabel != null) {
+                val voltaY = trebleTopY - staffSpacing * 2.15f
+                val hookH = staffSpacing * 1.15f
+                drawLine(palette.barLine, Offset(mStartX + 2f, voltaY), Offset(mEndX - 2f, voltaY), strokeWidth = 1.8f)
+                if (repInfo.voltaStart || mCol == 0) {
+                    drawLine(palette.barLine, Offset(mStartX + 2f, voltaY), Offset(mStartX + 2f, voltaY + hookH), strokeWidth = 1.8f)
+                    labelPaint.textSize = (staffSpacing * 1.15f).coerceIn(14f, 20f)
+                    drawContext.canvas.nativeCanvas.drawText(voltaLabel, mStartX + 9f, voltaY + staffSpacing * 1.0f, labelPaint)
+                }
+                if (repInfo.voltaEnd && repInfo.repeatEnd) {
+                    drawLine(palette.barLine, Offset(mEndX - 2f, voltaY), Offset(mEndX - 2f, voltaY + hookH), strokeWidth = 1.8f)
+                }
+            }
 
             // Inline mid-piece key / time signature changes
-            var noteAreaStart = mStartX + staffSpacing * 1.25f
+            var noteAreaStart = mStartX + staffSpacing * (if (repInfo?.repeatStart == true) 2.1f else 1.25f)
             if (mCol > 0 && mKeySig.sharpsFlats != prevKeySig.sharpsFlats) {
                 val inlineGlyph = if (mKeySig.sharpsFlats > 0) sharpGlyph else flatGlyph
                 musicPaint.textSize = if (hasBravura) staffSpacing * 3.4f else staffSpacing * 1.65f

@@ -98,6 +98,7 @@ object MuseScoreImporter {
         val pedalMarkings = mutableListOf<PedalMarking>()
         val hairpins = mutableListOf<HairpinMarking>()
         val measureBoundaries = mutableListOf<MeasureBoundary>()
+        val repeatInfos = mutableListOf<MeasureRepeatInfo>()
         val notesByStaff = LinkedHashMap<Int, MutableList<RawNote>>()
         var maxTick = 0L
 
@@ -110,11 +111,17 @@ object MuseScoreImporter {
             var measureStartTick = 0L
             var openHairpin: Pair<Long, Boolean>? = null // (startTick, isCrescendo)
             var openSlur = false
+            var activeVoltaLabel: String? = null
 
             val measures = childElements(staffEl, "Measure")
             measures.forEachIndexed { mIdx, measureEl ->
                 val lenAttr = measureEl.getAttribute("len").takeIf { it.isNotBlank() }
                 var measureMaxEnd = measureStartTick
+                val mRepeatStart = isPrimaryStaff && childElements(measureEl, "startRepeat").isNotEmpty()
+                val mRepeatEnd = isPrimaryStaff && childElements(measureEl, "endRepeat").isNotEmpty()
+                var mVoltaStart = false
+                var mVoltaEnd = false
+                var mVoltaLabel: String? = activeVoltaLabel
                 val voices = childElements(measureEl, "voice")
 
                 // First pass over voice 0 to catch TimeSig at measure start before computing default length.
@@ -198,6 +205,24 @@ object MuseScoreImporter {
                                             pedalMarkings.add(PedalMarking(tick = cursorTick, isDown = true))
                                         } else {
                                             pedalMarkings.add(PedalMarking(tick = cursorTick, isDown = false))
+                                        }
+                                    }
+
+                                    "Volta" -> if (isPrimaryStaff) {
+                                        if (!isEnd) {
+                                            val voltaEl = childElements(child, "Volta").firstOrNull()
+                                            val endingsText = textOfFirst(voltaEl, "endings")?.trim()
+                                            val customText = childElements(voltaEl, "Text")
+                                                .firstOrNull()?.let { textOfFirst(it, "text") }?.trim()
+                                            val label = customText?.takeIf { it.isNotEmpty() }
+                                                ?: endingsText?.takeIf { it.isNotEmpty() }?.let { "$it." }
+                                                ?: "1."
+                                            activeVoltaLabel = label
+                                            mVoltaLabel = label
+                                            mVoltaStart = true
+                                        } else {
+                                            mVoltaEnd = true
+                                            activeVoltaLabel = null
                                         }
                                     }
 
@@ -325,6 +350,18 @@ object MuseScoreImporter {
                             lengthTicks = actualMeasureLen,
                         ),
                     )
+                    if (mRepeatStart || mRepeatEnd || mVoltaLabel != null) {
+                        repeatInfos.add(
+                            MeasureRepeatInfo(
+                                measureNumber = num,
+                                repeatStart = mRepeatStart,
+                                repeatEnd = mRepeatEnd,
+                                voltaLabel = mVoltaLabel,
+                                voltaStart = mVoltaStart,
+                                voltaEnd = mVoltaEnd,
+                            ),
+                        )
+                    }
                 }
                 measureStartTick = measureEnd
                 if (measureEnd > maxTick) maxTick = measureEnd
@@ -402,6 +439,7 @@ object MuseScoreImporter {
             pedalMarkings = cleanPedals,
             hairpins = hairpins.sortedBy { it.startTick },
             measureBoundaries = measureBoundaries,
+            repeatInfos = repeatInfos,
         )
     }
 
