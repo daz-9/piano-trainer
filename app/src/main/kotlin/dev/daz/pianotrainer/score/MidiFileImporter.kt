@@ -214,6 +214,8 @@ object MidiFileImporter {
             cleanPedals.add(p)
         }
 
+        val inferredHairpins = inferHairpinsFromVelocity(parts)
+
         return Score(
             title = detectedTitle?.takeIf { it.isNotBlank() } ?: fallbackTitle,
             smfFormat = music.format.toInt(),
@@ -225,7 +227,61 @@ object MidiFileImporter {
             totalTicks = maxTick,
             durationMs = TempoMap.tickToMs(maxTick, tempoChanges, tpq),
             pedalMarkings = cleanPedals,
+            hairpins = inferredHairpins,
         )
+    }
+
+    /**
+     * Standard MIDI Files have no native hairpin event; notation editors like MuseScore export
+     * crescendo/diminuendo wedges as smooth monotonic velocity ramps across consecutive notes.
+     * Detects runs of >= 3 consecutive upward or downward velocity steps totaling >= 10 units.
+     */
+    internal fun inferHairpinsFromVelocity(parts: List<ScorePart>): List<HairpinMarking> {
+        val melodyPart = parts.filterNot { it.isPercussion }.maxByOrNull { it.notes.size } ?: return emptyList()
+        // Collapse simultaneous chord notes to one (tick, avgVelocity) point.
+        val points = melodyPart.notes
+            .groupBy { it.startTick }
+            .toSortedMap()
+            .entries
+            .map { (tick, notes) -> tick to (notes.sumOf { it.velocity }.toDouble() / notes.size) }
+        if (points.size < 4) return emptyList()
+
+        val result = mutableListOf<HairpinMarking>()
+        var i = 0
+        while (i < points.size - 1) {
+            val diff0 = points[i + 1].second - points[i].second
+            val dir = when {
+                diff0 > 0.5 -> 1
+                diff0 < -0.5 -> -1
+                else -> 0
+            }
+            if (dir == 0) {
+                i++
+                continue
+            }
+            var j = i + 1
+            while (j < points.size - 1) {
+                val d = points[j + 1].second - points[j].second
+                if ((dir > 0 && d > 0.5) || (dir < 0 && d < -0.5)) {
+                    j++
+                } else {
+                    break
+                }
+            }
+            val stepCount = j - i
+            val totalDelta = kotlin.math.abs(points[j].second - points[i].second)
+            if (stepCount >= 3 && totalDelta >= 10.0 && points[j].first > points[i].first) {
+                result.add(
+                    HairpinMarking(
+                        startTick = points[i].first,
+                        endTick = points[j].first,
+                        isCrescendo = dir > 0,
+                    ),
+                )
+            }
+            i = j
+        }
+        return result
     }
 
     private fun closeNote(

@@ -84,4 +84,26 @@ class ScoreModelsTest {
 
         return out.toByteArray()
     }
+
+    @Test
+    fun infersHairpinsFromMidiVelocityRamps() {
+        val notes = listOf(
+            NoteEvent(64, 64, 0L, 240L, 0.0, 250.0, 0, 0),
+            NoteEvent(65, 69, 240L, 240L, 250.0, 250.0, 0, 0),
+            NoteEvent(67, 74, 480L, 240L, 500.0, 250.0, 0, 0),
+            NoteEvent(69, 80, 720L, 240L, 750.0, 250.0, 0, 0), // cresc 0..720
+            NoteEvent(67, 75, 960L, 240L, 1000.0, 250.0, 0, 0),
+            NoteEvent(65, 70, 1200L, 240L, 1250.0, 250.0, 0, 0),
+            NoteEvent(64, 49, 1440L, 240L, 1500.0, 250.0, 0, 0), // dim 720..1440
+        )
+        val part = ScorePart(0, "Piano", setOf(0), false, notes, HandAssignment.RIGHT)
+        val hairpins = MidiFileImporter.inferHairpinsFromVelocity(listOf(part))
+        assertEquals(2, hairpins.size)
+        assertTrue(hairpins[0].isCrescendo)
+        assertEquals(0L, hairpins[0].startTick)
+        assertEquals(720L, hairpins[0].endTick)
+        assertFalse(hairpins[1].isCrescendo)
+        assertEquals(720L, hairpins[1].startTick)
+        assertEquals(1440L, hairpins[1].endTick)
+    }
 }
