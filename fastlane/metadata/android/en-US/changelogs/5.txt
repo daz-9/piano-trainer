@@ -1,0 +1,3 @@
+- Disabled APK dependenciesInfo metadata block for F-Droid compatibility
+- Added Fastlane metadata (descriptions, changelog, icon, and tablet screenshots)
+- Added draft fdroiddata recipe and checklist in docs/fdroid.md
