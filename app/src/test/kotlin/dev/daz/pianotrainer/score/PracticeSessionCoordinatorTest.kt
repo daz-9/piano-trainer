@@ -21,7 +21,7 @@ class PracticeSessionCoordinatorTest {
         val engine = simpleEngine()
         val coordinator = PracticeSessionCoordinator(initialTimeMs = 1_000L)
         val outcome = coordinator.onMidiEvent(
-            event = MidiEvent.NoteOn(channel = 0, note = 60, velocity = 12),
+            event = MidiEvent.NoteOn(channel = 0, note = 60, velocity = 12, timestampNanos = 1_200_000_000L),
             nowMs = 1_200L,
             nowNanos = 1_200_000_000L,
             engine = engine,
@@ -47,7 +47,7 @@ class PracticeSessionCoordinatorTest {
         val rhythmTracker = RhythmTracker()
 
         val wrong = coordinator.onMidiEvent(
-            event = MidiEvent.NoteOn(channel = 0, note = 61, velocity = 80),
+            event = MidiEvent.NoteOn(channel = 0, note = 61, velocity = 80, timestampNanos = 1_100_000_000L),
             nowMs = 1_100L,
             nowNanos = 1_100_000_000L,
             engine = engine,
@@ -65,7 +65,7 @@ class PracticeSessionCoordinatorTest {
         assertTrue(61 in wrong.snapshot.wrongPitches)
 
         val right = coordinator.onMidiEvent(
-            event = MidiEvent.NoteOn(channel = 0, note = 60, velocity = 80),
+            event = MidiEvent.NoteOn(channel = 0, note = 60, velocity = 80, timestampNanos = 1_300_000_000L),
             nowMs = 1_300L,
             nowNanos = 1_300_000_000L,
             engine = engine,
@@ -91,7 +91,7 @@ class PracticeSessionCoordinatorTest {
         val insights = PracticeInsightsTracker()
 
         coordinator.onMidiEvent(
-            event = MidiEvent.ControlChange(channel = 0, controller = 64, value = 127),
+            event = MidiEvent.ControlChange(channel = 0, controller = 64, value = 127, timestampNanos = 100_000_000L),
             nowMs = 100L,
             nowNanos = 100_000_000L,
             engine = engine,
@@ -105,7 +105,7 @@ class PracticeSessionCoordinatorTest {
             insightsTracker = insights,
         )
         coordinator.onMidiEvent(
-            event = MidiEvent.NoteOn(channel = 0, note = 60, velocity = 80),
+            event = MidiEvent.NoteOn(channel = 0, note = 60, velocity = 80, timestampNanos = 200_000_000L),
             nowMs = 200L,
             nowNanos = 200_000_000L,
             engine = engine,
@@ -119,7 +119,7 @@ class PracticeSessionCoordinatorTest {
             insightsTracker = insights,
         )
         coordinator.onMidiEvent(
-            event = MidiEvent.NoteOff(channel = 0, note = 60, velocity = 0),
+            event = MidiEvent.NoteOff(channel = 0, note = 60, velocity = 0, timestampNanos = 350_000_000L),
             nowMs = 350L,
             nowNanos = 350_000_000L,
             engine = engine,
@@ -133,7 +133,7 @@ class PracticeSessionCoordinatorTest {
             insightsTracker = insights,
         )
         val pedalUp = coordinator.onMidiEvent(
-            event = MidiEvent.ControlChange(channel = 0, controller = 64, value = 0),
+            event = MidiEvent.ControlChange(channel = 0, controller = 64, value = 0, timestampNanos = 550_000_000L),
             nowMs = 550L,
             nowNanos = 550_000_000L,
             engine = engine,
