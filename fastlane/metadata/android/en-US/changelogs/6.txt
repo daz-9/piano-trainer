@@ -1,0 +1,7 @@
+- Refactored SheetMusicView into SheetMusicStyle, SheetMusicDrawing, and SheetMusicView
+- Split ScoreLibraryCards out of ScoreLibraryScreen
+- Extracted pure-Kotlin PracticeSessionCoordinator from PracticeScreen
+- Removed unused legacy MidiMonitorScreen and ThemeSheet files
+- Added accessibility content descriptions and button roles on key controls
+- Expanded unit tests (17 suites, 76 tests) including PracticeSessionCoordinatorTest
+- Updated architecture and roadmap documentation

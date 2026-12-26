@@ -22,21 +22,21 @@ RepoType: git
 Repo: https://github.com/daz-9/piano-trainer.git
 
 Builds:
-  - versionName: 0.4.1
-    versionCode: 5
-    commit: v0.4.1
+  - versionName: 0.4.2
+    versionCode: 6
+    commit: v0.4.2
     subdir: app
     gradle:
       - yes
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.4.1
-CurrentVersionCode: 5
+CurrentVersion: 0.4.2
+CurrentVersionCode: 6
 ```
 
 ## Notes Before Opening the Merge Request
-- **Release tag:** `v0.4.1` (`versionCode = 5`) includes `dependenciesInfo { includeInApk = false; includeInBundle = false }` and `fastlane/metadata/android/en-US/`. Keep `versionName`, `versionCode`, `commit`, `CurrentVersion`, and `CurrentVersionCode` in sync on future releases.
+- **Release tag:** `v0.4.2` (`versionCode = 6`) includes `dependenciesInfo { includeInApk = false; includeInBundle = false }` and `fastlane/metadata/android/en-US/`. Keep `versionName`, `versionCode`, `commit`, `CurrentVersion`, and `CurrentVersionCode` in sync on future releases.
 - **SDK / AGP / Gradle compatibility:** Verify the F-Droid buildserver supports the repo's `compileSdk = 37`, AGP `9.1.0`, Kotlin `2.3.21`, and Gradle `9.3.1` (note: F-Droid's `fdroid build` runs with its own Gradle version pinned by `srclibs` or system Gradle if no `gradle-wrapper.properties` is committed).
 - **Signing:** F-Droid builds from source and signs APKs with F-Droid's release key automatically.
 - **Local check (optional):** `fdroid lint dev.daz.pianotrainer` and `fdroid build -v -l dev.daz.pianotrainer`.
