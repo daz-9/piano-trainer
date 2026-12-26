@@ -1,6 +1,7 @@
 package dev.daz.pianotrainer.ui
 
 import android.os.Build
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,17 +34,68 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Crisp vector gear icon button (zero extra icon-pack dependencies) for opening Global Settings.
+ */
+@Composable
+fun SettingsGearButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val outerR = size.minDimension * 0.44f
+            val innerR = size.minDimension * 0.28f
+            val holeR = size.minDimension * 0.14f
+            val stroke = size.minDimension * 0.12f
+
+            // 8 gear teeth
+            for (i in 0 until 8) {
+                val angle = i * (PI / 4.0)
+                val sx = cx + (innerR * cos(angle)).toFloat()
+                val sy = cy + (innerR * sin(angle)).toFloat()
+                val ex = cx + (outerR * cos(angle)).toFloat()
+                val ey = cy + (outerR * sin(angle)).toFloat()
+                drawLine(tint, Offset(sx, sy), Offset(ex, ey), strokeWidth = stroke * 1.15f, cap = StrokeCap.Round)
+            }
+            // Gear body ring + center hole
+            drawCircle(tint, radius = innerR, center = Offset(cx, cy), style = Stroke(width = stroke * 1.2f))
+            drawCircle(tint, radius = holeR, center = Offset(cx, cy), style = Stroke(width = stroke * 0.7f))
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GlobalSettingsSheet(
     minHitVelocity: Int,
+    durationTrackingEnabled: Boolean,
     themeMode: ThemeMode,
     themePalette: ThemePalette,
     darkSheetMusic: Boolean,
     onMinHitVelocityChange: (Int) -> Unit,
+    onDurationTrackingChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onThemePaletteChange: (ThemePalette) -> Unit,
     onDarkSheetMusicChange: (Boolean) -> Unit,
@@ -119,6 +171,34 @@ fun GlobalSettingsSheet(
                     } else {
                         "Hits softer than velocity $minHitVelocity are ignored on the sheet music (still shown on the keyboard)."
                     },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Note-Duration Tracking Toggle
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Note Duration Tracking",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(
+                        selected = durationTrackingEnabled,
+                        onClick = { onDurationTrackingChange(true) },
+                        shape = RoundedCornerShape(16.dp),
+                        label = { Text("On") },
+                    )
+                    FilterChip(
+                        selected = !durationTrackingEnabled,
+                        onClick = { onDurationTrackingChange(false) },
+                        shape = RoundedCornerShape(16.dp),
+                        label = { Text("Off") },
+                    )
+                }
+                Text(
+                    text = "Measures how long you hold each note compared to its written value (respecting sustain pedal CC 64).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

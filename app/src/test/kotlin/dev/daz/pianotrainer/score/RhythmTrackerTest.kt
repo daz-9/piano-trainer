@@ -27,4 +27,27 @@ class RhythmTrackerTest {
         assertEquals(0, tracker.summary().sampleCount)
         assertEquals("Timing: —", tracker.summary().formatCompact())
     }
+
+    @Test
+    fun durationTrackerRespectsSustainPedalAndClassifiesShortAndGoodHolds() {
+        val dt = DurationTracker()
+        // Short release: 200ms out of 500ms (40%) -> short
+        dt.onNoteOn(60, atMs = 1000L, expectedDurationMs = 500.0)
+        assertTrue(dt.onNoteOff(60, atMs = 1200L))
+        assertEquals(1, dt.summary().shortCount)
+        assertEquals(40, dt.summary().lastHoldPercent)
+
+        // Sustain pedal held: key released at 150ms, pedal lifted at 500ms (100%) -> good!
+        dt.onSustainPedal(127, atMs = 2000L)
+        dt.onNoteOn(64, atMs = 2000L, expectedDurationMs = 500.0)
+        assertFalse(dt.onNoteOff(64, atMs = 2150L)) // still sounding under pedal
+        assertTrue(dt.onSustainPedal(0, atMs = 2500L)) // finalized at 500ms = 100%
+
+        val s = dt.summary()
+        assertEquals(2, s.sampleCount)
+        assertEquals(1, s.goodCount)
+        assertEquals(1, s.shortCount)
+        assertEquals(70, s.avgHoldPercent)
+        assertTrue(s.formatCompact().contains("Hold: 70%"))
+    }
 }

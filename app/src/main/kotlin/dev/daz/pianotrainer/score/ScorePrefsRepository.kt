@@ -67,6 +67,12 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putInt("global:min_hit_velocity", minVelocity.coerceIn(1, 64)).apply()
     }
 
+    fun loadDurationTracking(): Boolean = prefs.getBoolean("global:duration_tracking", true)
+
+    fun saveDurationTracking(enabled: Boolean) {
+        prefs.edit().putBoolean("global:duration_tracking", enabled).apply()
+    }
+
     fun loadLibrarySort(): String = prefs.getString("global:library_sort", "RECENT") ?: "RECENT"
 
     fun saveLibrarySort(sortName: String) {

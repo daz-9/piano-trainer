@@ -36,6 +36,8 @@ import dev.daz.pianotrainer.midi.MidiRecorder
 import dev.daz.pianotrainer.midi.MidiRecordingRepository
 import dev.daz.pianotrainer.midi.StoredRecording
 import dev.daz.pianotrainer.score.AutoFingering
+import dev.daz.pianotrainer.score.DurationSummary
+import dev.daz.pianotrainer.score.DurationTracker
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.NoteEvent
 import dev.daz.pianotrainer.score.PracticeCoach
@@ -63,12 +65,14 @@ fun PracticeScreen(
     darkSheetMusic: Boolean = false,
     onToggleDarkSheetMusic: () -> Unit = {},
     minHitVelocity: Int = 1,
+    durationTrackingEnabled: Boolean = true,
     midiManager: MidiConnectionManager,
     onBackToLibrary: () -> Unit,
     onOpenMidiSheet: () -> Unit,
     onOpenGlobalSettings: () -> Unit = {},
 ) {
     val currentMinHitVelocity by rememberUpdatedState(minHitVelocity)
+    val currentDurationTracking by rememberUpdatedState(durationTrackingEnabled)
     val connectedDevice by midiManager.connectedDevice.collectAsState()
     val canSendMidi by midiManager.canSendMidi.collectAsState()
     val activeNotes by midiManager.activeNotes.collectAsState()
@@ -99,6 +103,8 @@ fun PracticeScreen(
 
     val rhythmTracker = remember(scoreId) { RhythmTracker() }
     var rhythmSummary by remember(scoreId) { mutableStateOf(RhythmSummary()) }
+    val durationTracker = remember(scoreId) { DurationTracker() }
+    var durationSummary by remember(scoreId) { mutableStateOf(DurationSummary()) }
     var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
 
     var pianoVoice by remember {
@@ -227,13 +233,34 @@ fun PracticeScreen(
                 else -> before
             }
 
+            if (event is MidiEvent.ControlChange && event.controller == 64 && currentDurationTracking) {
+                if (durationTracker.onSustainPedal(event.value, System.currentTimeMillis())) {
+                    durationSummary = durationTracker.summary()
+                }
+            }
+
+            if (event is MidiEvent.NoteOff && currentDurationTracking) {
+                if (durationTracker.onNoteOff(event.note, System.currentTimeMillis())) {
+                    durationSummary = durationTracker.summary()
+                }
+            }
+
             if (event is MidiEvent.NoteOn && !isBelowCutoff) {
+                val nowMs = System.currentTimeMillis()
                 if (event.note in before.expectedPitches) {
                     val ts = event.timestampNanos.takeIf { it > 0L } ?: System.nanoTime()
                     chordNoteOnNanos.putIfAbsent(event.note, ts)
+                    if (currentDurationTracking) {
+                        val expectedNote = engine.steps().getOrNull(before.stepIndex)
+                            ?.notes?.firstOrNull { it.event.pitch == event.note }
+                        if (expectedNote != null) {
+                            val scale = (tempoPercent / 100.0).coerceAtLeast(0.25)
+                            durationTracker.onNoteOn(event.note, nowMs, expectedNote.event.durationMs / scale)
+                        }
+                    }
                 }
                 if (tempoMode && isTempoPlaying && expectedStepAtMs > 0L && event.note in before.expectedPitches) {
-                    if (rhythmTracker.recordHit(System.currentTimeMillis(), expectedStepAtMs)) {
+                    if (rhythmTracker.recordHit(nowMs, expectedStepAtMs)) {
                         rhythmSummary = rhythmTracker.summary()
                     }
                 }
@@ -421,6 +448,7 @@ fun PracticeScreen(
                     }
                 },
                 onOpenTools = { showToolsSheet = true },
+                onOpenGlobalSettings = onOpenGlobalSettings,
                 onOpenMidiSheet = onOpenMidiSheet,
             )
 
@@ -436,6 +464,8 @@ fun PracticeScreen(
                     tempoPercent = tempoPercent,
                     initialBpm = score.initialBpm,
                     rhythmSummary = rhythmSummary,
+                    durationSummary = durationSummary,
+                    durationTrackingEnabled = durationTrackingEnabled,
                     onToggleTempoPlaying = { isTempoPlaying = !isTempoPlaying },
                     onToggleSynthAudio = { synthAudioEnabled = !synthAudioEnabled },
                     onTogglePianoVoice = {

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.audio.PianoVoice
 import dev.daz.pianotrainer.midi.MidiConstants
+import dev.daz.pianotrainer.score.DurationSummary
 import dev.daz.pianotrainer.score.NoteEvent
 import dev.daz.pianotrainer.score.PracticeHandFilter
 import dev.daz.pianotrainer.score.PracticeSnapshot
@@ -70,6 +71,7 @@ internal fun PracticeTopBar(
     onTogglePlay: () -> Unit,
     onToggleRecord: () -> Unit,
     onOpenTools: () -> Unit,
+    onOpenGlobalSettings: () -> Unit,
     onOpenMidiSheet: () -> Unit,
 ) {
     Row(
@@ -188,6 +190,7 @@ internal fun PracticeTopBar(
                 OutlinedButton(onClick = onOpenTools) {
                     Text("Tools")
                 }
+                SettingsGearButton(onClick = onOpenGlobalSettings)
                 MidiStatusPill(
                     connectedName = connectedDeviceLabel,
                     onClick = onOpenMidiSheet,
@@ -210,6 +213,8 @@ internal fun PracticeTempoBar(
     tempoPercent: Int,
     initialBpm: Double,
     rhythmSummary: RhythmSummary,
+    durationSummary: DurationSummary = DurationSummary(),
+    durationTrackingEnabled: Boolean = false,
     onToggleTempoPlaying: () -> Unit,
     onToggleSynthAudio: () -> Unit,
     onTogglePianoVoice: () -> Unit,
@@ -276,6 +281,14 @@ internal fun PracticeTempoBar(
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
                 color = Color(0xFF8CC0FF),
+            )
+        }
+        if (durationTrackingEnabled && durationSummary.sampleCount > 0) {
+            Text(
+                text = durationSummary.formatCompact(),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = Color(0xFF9BE7B7),
             )
         }
         val tempoSliderState = remember {
@@ -482,11 +495,23 @@ internal fun QuickPracticeSettingsDialog(
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = {
-            Text(
-                text = "Quick Settings",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Quick Settings",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                SettingsGearButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenGlobalSettings()
+                    },
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -560,14 +585,6 @@ internal fun QuickPracticeSettingsDialog(
                         },
                     ) {
                         Text(if (hasActiveLoop) "Edit Loop" else "Repeat Bars")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            onOpenGlobalSettings()
-                        },
-                    ) {
-                        Text("Settings")
                     }
                     OutlinedButton(
                         onClick = {

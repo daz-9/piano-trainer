@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
             }
             var darkSheetMusic by remember { mutableStateOf(prefsRepository.loadDarkSheetMusic()) }
             var minHitVelocity by remember { mutableStateOf(prefsRepository.loadMinHitVelocity()) }
+            var durationTrackingEnabled by remember { mutableStateOf(prefsRepository.loadDurationTracking()) }
 
             fun updateFolders(newState: FolderState) {
                 folderState = newState
@@ -226,6 +227,7 @@ class MainActivity : ComponentActivity() {
                         },
                         midiManager = midiManager,
                         minHitVelocity = minHitVelocity,
+                        durationTrackingEnabled = durationTrackingEnabled,
                         darkSheetMusic = darkSheetMusic,
                         onToggleDarkSheetMusic = {
                             val next = !darkSheetMusic
@@ -248,12 +250,17 @@ class MainActivity : ComponentActivity() {
                 if (showThemeSheet) {
                     GlobalSettingsSheet(
                         minHitVelocity = minHitVelocity,
+                        durationTrackingEnabled = durationTrackingEnabled,
                         themeMode = themeMode,
                         themePalette = themePalette,
                         darkSheetMusic = darkSheetMusic,
                         onMinHitVelocityChange = { next ->
                             minHitVelocity = next
                             prefsRepository.saveMinHitVelocity(next)
+                        },
+                        onDurationTrackingChange = { next ->
+                            durationTrackingEnabled = next
+                            prefsRepository.saveDurationTracking(next)
                         },
                         onThemeModeChange = { next ->
                             themeMode = next

@@ -190,13 +190,7 @@ fun ScoreLibraryScreen(
                         onClick = onOpenMidiSheet,
                     )
 
-                    OutlinedButton(
-                        onClick = onOpenThemeSheet,
-                        shape = RoundedCornerShape(22.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        Text("Settings")
-                    }
+                    SettingsGearButton(onClick = onOpenThemeSheet)
 
                     OutlinedButton(
                         onClick = { showCreateFolder = true },
