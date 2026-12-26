@@ -385,20 +385,6 @@ fun PracticeScreen(
                     engine.nextMeasure()
                     snapshot = engine.snapshot()
                 },
-                onCycleHandFilter = {
-                    val next = when (handFilter) {
-                        PracticeHandFilter.BOTH -> PracticeHandFilter.RIGHT
-                        PracticeHandFilter.RIGHT -> PracticeHandFilter.LEFT
-                        PracticeHandFilter.LEFT -> PracticeHandFilter.BOTH
-                    }
-                    handFilter = next
-                    engine.setHandFilter(next)
-                    val loop = activeLoopRange
-                    if (loop != null) {
-                        engine.setMeasureLoop(loop.first, loop.last)
-                    }
-                    snapshot = engine.snapshot()
-                },
                 onTogglePlay = {
                     if (isTempoPlaying) {
                         isTempoPlaying = false
