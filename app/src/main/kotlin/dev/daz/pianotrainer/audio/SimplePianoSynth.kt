@@ -15,13 +15,27 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Selectable synthesis voice for the built-in offline piano player.
+ * Instrument family grouping for the built-in voice picker modal.
  */
-enum class PianoVoice(val displayName: String) {
-    MDA_PIANO("MDA Piano"),
-    PF_SALAMANDER("Salamander"),
-    GRAND("Grand"),
-    FELT("Felt"),
+enum class InstrumentFamily(val displayName: String) {
+    PIANO("Acoustic Piano"),
+    ORGAN("Organ"),
+}
+
+/**
+ * Selectable synthesis voice for the built-in offline playback engine.
+ */
+enum class PianoVoice(
+    val displayName: String,
+    val subtitle: String,
+    val family: InstrumentFamily,
+) {
+    MDA_PIANO("MDA Piano", "15-keygroup acoustic samples", InstrumentFamily.PIANO),
+    PF_SALAMANDER("Salamander", "pfsynth 64-partial physical model", InstrumentFamily.PIANO),
+    GRAND("Grand", "Additive stiff-string piano", InstrumentFamily.PIANO),
+    FELT("Felt", "Soft muted hammer piano", InstrumentFamily.PIANO),
+    ORGAN_PIPE("Pipe Organ", "Cathedral Principal chorus + chiff", InstrumentFamily.ORGAN),
+    ORGAN_TONEWHEEL("Tonewheel B3", "9-drawbar Hammond + rotary", InstrumentFamily.ORGAN),
     ;
 
     fun next(): PianoVoice {
@@ -402,11 +416,24 @@ class SimplePianoSynth(
             }
         }
 
+    @Volatile
+    private var reverbOn: Boolean = initialEffect !is BypassEffect
+
+    var reverbEnabled: Boolean
+        get() = reverbOn
+        set(value) {
+            if (value == reverbOn) return
+            reverbOn = value
+            setEffect(if (value) FreeverbEffect(sampleRate = sr) else BypassEffect())
+        }
+
     private fun expectedEngineId(v: PianoVoice): String = when (v) {
         PianoVoice.MDA_PIANO -> "mda_concert"
         PianoVoice.PF_SALAMANDER -> "pf_salamander"
         PianoVoice.GRAND -> "additive_grand"
         PianoVoice.FELT -> "additive_felt"
+        PianoVoice.ORGAN_PIPE -> "organ_pipe"
+        PianoVoice.ORGAN_TONEWHEEL -> "organ_tonewheel"
     }
 
     private fun buildEngineForVoice(v: PianoVoice): PianoSynthEngine = when (v) {
@@ -422,6 +449,8 @@ class SimplePianoSynth(
         }
         PianoVoice.GRAND -> PianoSynthCore(sampleRate = sr, voice = PianoVoice.GRAND)
         PianoVoice.FELT -> PianoSynthCore(sampleRate = sr, voice = PianoVoice.FELT)
+        PianoVoice.ORGAN_PIPE -> OrganEngine(sampleRate = sr, mode = OrganEngine.Mode.PIPE)
+        PianoVoice.ORGAN_TONEWHEEL -> OrganEngine(sampleRate = sr, mode = OrganEngine.Mode.TONEWHEEL)
     }
 
     fun setEngine(next: PianoSynthEngine) {
@@ -538,6 +567,29 @@ class SimplePianoSynth(
 
     fun allNotesOff() {
         engine.allNotesOff()
+    }
+
+    /**
+     * Plays a brief C-major arpeggiated chord on the currently active voice so the user
+     * can audition voices directly from the voice picker modal.
+     */
+    fun playAuditionChord() {
+        if (!running.get()) start()
+        Thread({
+            val notes = intArrayOf(48, 60, 64, 67, 72)
+            engine.allNotesOff()
+            for (n in notes) {
+                engine.noteOn(n, 94)
+                runCatching { Thread.sleep(55L) }
+            }
+            runCatching { Thread.sleep(650L) }
+            for (n in notes) {
+                engine.noteOff(n)
+            }
+        }, "VoiceAudition").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     /**

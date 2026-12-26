@@ -73,6 +73,16 @@ object SynthRegistry {
             displayName = "Felt",
             create = { sr -> PianoSynthCore(sampleRate = sr, voice = PianoVoice.FELT) },
         ),
+        SynthEngineEntry(
+            id = "organ_pipe",
+            displayName = "Pipe Organ",
+            create = { sr -> OrganEngine(sampleRate = sr, mode = OrganEngine.Mode.PIPE) },
+        ),
+        SynthEngineEntry(
+            id = "organ_tonewheel",
+            displayName = "Tonewheel B3",
+            create = { sr -> OrganEngine(sampleRate = sr, mode = OrganEngine.Mode.TONEWHEEL) },
+        ),
     )
 
     val effects: List<AudioEffectEntry> = listOf(

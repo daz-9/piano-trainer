@@ -116,8 +116,11 @@ fun PracticeScreen(
             runCatching { PianoVoice.valueOf(globalPrefs.loadPianoVoice()) }.getOrDefault(PianoVoice.MDA_PIANO),
         )
     }
+    var reverbEnabled by remember { mutableStateOf(globalPrefs.loadReverbEnabled()) }
+    var showVoicePicker by remember { mutableStateOf(false) }
     val synth = remember { SimplePianoSynth(context = context, initialVoice = pianoVoice) }
     LaunchedEffect(pianoVoice) { synth.voice = pianoVoice }
+    LaunchedEffect(reverbEnabled) { synth.reverbEnabled = reverbEnabled }
     DisposableEffect(Unit) { onDispose { synth.release() } }
 
     var simpleMode by remember { mutableStateOf(globalPrefs.loadSimpleMode()) }
@@ -416,9 +419,7 @@ fun PracticeScreen(
                     onToggleTempoPlaying = { isTempoPlaying = !isTempoPlaying },
                     onToggleSynthAudio = { synthAudioEnabled = !synthAudioEnabled },
                     onTogglePianoVoice = {
-                        val next = pianoVoice.next()
-                        pianoVoice = next
-                        globalPrefs.savePianoVoice(next.name)
+                        showVoicePicker = true
                     },
                     onToggleMetronomeClick = { metronomeClickEnabled = !metronomeClickEnabled },
                     onToggleSendToPiano = { sendToPiano = !sendToPiano },
@@ -719,6 +720,27 @@ fun PracticeScreen(
                 editingFingeringNote = null
             },
             onDismiss = { editingFingeringNote = null },
+        )
+    }
+
+    if (showVoicePicker) {
+        VoicePickerSheet(
+            currentVoice = pianoVoice,
+            reverbEnabled = reverbEnabled,
+            onSelectVoice = { next ->
+                pianoVoice = next
+                globalPrefs.savePianoVoice(next.name)
+            },
+            onToggleReverb = { enabled ->
+                reverbEnabled = enabled
+                globalPrefs.saveReverbEnabled(enabled)
+            },
+            onAuditionVoice = { next ->
+                synth.voice = next
+                synth.reverbEnabled = reverbEnabled
+                synth.playAuditionChord()
+            },
+            onDismiss = { showVoicePicker = false },
         )
     }
 

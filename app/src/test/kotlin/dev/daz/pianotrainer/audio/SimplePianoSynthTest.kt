@@ -203,6 +203,33 @@ class SimplePianoSynthTest {
     }
 
     @Test
+    fun organEnginesRenderDistinctPipeAndTonewheelAudioWithSustain() {
+        val pipe = OrganEngine(sampleRate = 44100, mode = OrganEngine.Mode.PIPE)
+        val b3 = OrganEngine(sampleRate = 44100, mode = OrganEngine.Mode.TONEWHEEL)
+        val pL = FloatArray(2048); val pR = FloatArray(2048)
+        val bL = FloatArray(2048); val bR = FloatArray(2048)
+
+        pipe.setSustainPedal(true)
+        listOf(48, 60, 64, 67).forEach {
+            pipe.noteOn(it, 100)
+            b3.noteOn(it, 100)
+        }
+        assertTrue(pipe.renderStereo(pL, pR))
+        assertTrue(b3.renderStereo(bL, bR))
+        assertTrue(pL.all { it.isFinite() } && pR.all { it.isFinite() })
+        assertTrue(bL.all { it.isFinite() } && bR.all { it.isFinite() })
+        assertTrue(pL.any { abs(it) > 0.01f } && bL.any { abs(it) > 0.01f })
+        assertFalse("Pipe and Tonewheel should differ", pL.contentEquals(bL))
+
+        pipe.noteOff(60)
+        assertEquals(4, pipe.activeVoiceCount())
+        pipe.setSustainPedal(false)
+        pipe.allNotesOff()
+        repeat(20) { pipe.renderStereo(pL, pR) }
+        assertEquals(0, pipe.activeVoiceCount())
+    }
+
+    @Test
     fun pianoVoiceCyclesThroughAllEngines() {
         var v = PianoVoice.MDA_PIANO
         val visited = mutableListOf(v)

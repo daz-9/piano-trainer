@@ -61,6 +61,12 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putString("global:piano_voice", voiceName).apply()
     }
 
+    fun loadReverbEnabled(): Boolean = prefs.getBoolean("global:reverb_enabled", true)
+
+    fun saveReverbEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("global:reverb_enabled", enabled).apply()
+    }
+
     fun loadMinHitVelocity(): Int = prefs.getInt("global:min_hit_velocity", 1).coerceIn(1, 64)
 
     fun saveMinHitVelocity(minVelocity: Int) {

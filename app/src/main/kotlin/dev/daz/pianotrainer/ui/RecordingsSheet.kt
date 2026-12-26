@@ -140,10 +140,15 @@ fun RecordingsSheet(
     var previewElapsedSec by remember { mutableStateOf(0) }
     var sendPreviewToPiano by remember { mutableStateOf(false) }
     var voice by remember(initialVoice) { mutableStateOf(initialVoice) }
+    var reverbEnabled by remember { mutableStateOf(true) }
+    var showVoicePicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val synth = remember { SimplePianoSynth(context = context, initialVoice = voice) }
     LaunchedEffect(voice) {
         synth.voice = voice
+    }
+    LaunchedEffect(reverbEnabled) {
+        synth.reverbEnabled = reverbEnabled
     }
 
     DisposableEffect(Unit) {
@@ -288,11 +293,7 @@ fun RecordingsSheet(
                             if (!(sendPreviewToPiano && canSendToPiano)) {
                                 FilterChip(
                                     selected = true,
-                                    onClick = {
-                                        val next = voice.next()
-                                        voice = next
-                                        onVoiceChange(next)
-                                    },
+                                    onClick = { showVoicePicker = true },
                                     label = { Text(voice.displayName) },
                                 )
                             }
@@ -451,6 +452,24 @@ fun RecordingsSheet(
                     Text("Cancel")
                 }
             },
+        )
+    }
+
+    if (showVoicePicker) {
+        VoicePickerSheet(
+            currentVoice = voice,
+            reverbEnabled = reverbEnabled,
+            onSelectVoice = { next ->
+                voice = next
+                onVoiceChange(next)
+            },
+            onToggleReverb = { enabled -> reverbEnabled = enabled },
+            onAuditionVoice = { next ->
+                synth.voice = next
+                synth.reverbEnabled = reverbEnabled
+                synth.playAuditionChord()
+            },
+            onDismiss = { showVoicePicker = false },
         )
     }
 }
