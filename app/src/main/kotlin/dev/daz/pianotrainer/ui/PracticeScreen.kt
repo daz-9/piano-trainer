@@ -341,13 +341,9 @@ fun PracticeScreen(
                 }
                 val scaledDelay = (baseWaitMs * 100.0 / tempoPercent.coerceIn(25, 120)).toLong().coerceAtLeast(60L)
                 delay(scaledDelay)
-                if (idx < steps.lastIndex) {
-                    engine.jumpToStep(idx + 1)
-                    snapshot = engine.snapshot()
-                } else if (engine.loopStartMeasure != null && engine.loopEndMeasure != null) {
-                    engine.jumpToStep(0)
-                    snapshot = engine.snapshot()
-                } else {
+                val nextSnap = engine.advanceForPlayback()
+                snapshot = nextSnap
+                if (nextSnap.isComplete) {
                     isTempoPlaying = false
                     break
                 }

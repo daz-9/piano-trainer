@@ -15,7 +15,7 @@ Non-gamified, Kotlin-first, MIDI-only (BLE-MIDI primary + USB MIDI), tested on *
 - **Live 88-key Visualizer** (`PianoKeyboardView`) — velocity-colored active keys and sustain indicator.
 
 ### Score Library, Formats & Organization
-- **M3E Score Library** (`ScoreLibraryScreen`) with search, nested virtual folders (`FolderTree` / `FolderRepository`), and non-destructive score rename (`Title ✎`).
+- **M3E Score Library** (`ScoreLibraryScreen`) with search, sorting (`Recent` / `Title` / `BPM` / `Key`), nested virtual folders (`FolderTree` / `FolderRepository`), and non-destructive score rename (`Title ✎`).
 - **Importers** — Standard MIDI Files (`.mid`/`.midi`), MusicXML (`.musicxml`/`.xml`), compressed MusicXML (`.mxl`), and direct **MuseScore (`.mscz`/`.mscx`, v3 & v4)** with magic-byte/ZIP auto-detection.
 - **Android "Open With" & Share Integration** — `ACTION_VIEW` + `ACTION_SEND` (`singleTop`) opens `.mid`, `.mxl`, `.musicxml`, `.xml`, `.mscz`, `.mscx` directly into practice.
 - **Track & Hand Assignment** (`TrackAssignmentSheet`) — Right Hand, Left Hand, Both (with split point), or Mute.
@@ -29,21 +29,20 @@ Non-gamified, Kotlin-first, MIDI-only (BLE-MIDI primary + USB MIDI), tested on *
 - **Fingering** — MusicXML & MuseScore fingerings, visual-only DP **Auto-Fingering** overlay for `.mid`, and **long-press any note** to edit/clear `1`–`5` overrides persisted per score.
 
 ### Practice Engine, Gestures, Audio & Themes
-- **Wait-for-note verification** with held-key protection, Simple Mode (hides piano + sustain strip), multi-bar Repeat loops, Tempo Guide (`25%`–`120%`, visual beat pulse, woodblock **Click**, `RhythmTracker` timing readout), and direct top-bar **Play / ■ Stop**.
+- **Wait-for-note verification** with held-key protection, **written repeat barline (`|: :|`) & volta (`1.`, `2.`) unrolling** in both Wait-for-Note and Tempo Guide, toggleable **Note Duration Tracking** (respecting CC 64 sustain pedal), Simple Mode (hides piano + sustain strip), multi-bar manual Repeat loops, Tempo Guide (`25%`–`120%`, visual beat pulse, woodblock **Click**, `RhythmTracker` timing readout), and direct top-bar **Play / ■ Stop**.
+- **Settings Gear Icon (`SettingsGearButton`)** — opens **Global Settings** (`GlobalSettingsSheet`) from the Score Library top bar, Score Viewer top bar, and Quick Settings header.
 - **Sheet-Music Gestures** — **Single tap** = jump to measure (or pick loop bars), **Double tap** = Quick Settings popup, **Triple tap** = start Repeat bar selection on that bar, **Long press** = edit note fingering.
-- **Built-in Pure-Kotlin Piano Synth** (`SimplePianoSynth`, 24-voice, `44.1 kHz`) with persisted **`Grand` / `Felt`** voices.
+- **Pure-Kotlin polyphonic piano synth** (`SimplePianoSynth`, 24-voice, `44.1 kHz`) with persisted **`Grand` / `Felt`** voices, stiff-string inharmonicity, per-partial decay, continuous unison detuning, velocity-mapped brightness, filtered hammer transient, and soundboard LP warmth.
 - **Themes & Appearance** (`AppTheme`, `GlobalSettingsSheet`) — `System` / `Dark` / `Light` modes, 5 M3E palettes (`Slate`, `Sage`, `Amber`, `Plum`, Android 12+ `Dynamic`), plus independent White/Dark Sheet Paper toggle.
 - **MIDI Recording & Takes** (`RecordingsSheet`) — record SMF Type 0 takes (`yyyy-MM-ddTHH-mm-ssZ_ScoreName.mid`), rename, export, delete, and preview with synced keyboard + Tablet/FP-10 audio.
-- **Practice Insights & Offline Coach** (`PracticeInsights`, `PracticeHistoryRepository`, `PracticeCoach`, `TroubleSpotsSheet`).
+- **Practice Insights & Offline Coach** (`PracticeInsights`, `PracticeHistoryRepository`, `PracticeCoach`, `TroubleSpotsSheet`) — includes **chord-spread & RH–LH sync timing (`ms`)** and an **Across All Pieces** cross-piece summary.
 
 ---
 
 ## Remaining Roadmap (Most → Least Impactful)
 
-1. **Score Library sort options** — sort by recently practiced, title, BPM, or key in `ScoreLibraryScreen`.
-2. **Cross-piece Insights & chord-spread / RH–LH sync timing** — aggregate recurring weaknesses across all pieces and measure millisecond spread on simultaneous chords using `timestampNanos`.
-3. **Repeat barline playback/practice unrolling** — optionally unroll `|: :|` and `1.`/`2.` endings in practice/playback order.
-4. **Live free-play chord & interval detector** — quiet readout ("what chord am I holding?").
-5. **Scales, arpeggios & chord drills** — configurable root, mode, octave range, and hands.
-6. **Drag-and-drop folders** — optional upgrade over `⋮ → Move to folder…`.
-7. **Real SoundFont (`.sf2`) playback & optional BYO-key LLM tips** — low priority.
+1. **Live free-play chord & interval detector** — quiet readout ("what chord am I holding?").
+2. **Scales, arpeggios & chord drills** — configurable root, mode, octave range, and hands.
+3. **Multi-voice polyphony & ornaments** — independent stem directions per voice, grace notes, trills/mordents.
+4. **Drag-and-drop folders** — optional upgrade over `⋮ → Move to folder…`.
+5. **Real SoundFont (`.sf2`) playback & optional BYO-key LLM tips** — low priority.

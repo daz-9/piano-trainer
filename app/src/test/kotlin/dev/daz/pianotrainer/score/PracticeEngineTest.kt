@@ -186,4 +186,48 @@ class PracticeEngineTest {
         assertFalse(engine.snapshot().isComplete)
         assertEquals(0, engine.snapshot().stepIndex)
     }
+
+    @Test
+    fun followsWrittenRepeatBarlinesAndVoltaEndings() {
+        // Bar 1 (|:), Bar 2 (1. :|), Bar 3 (2.)
+        val steps = listOf(
+            PracticeStep(0, 0L, 1, 1.0, listOf(makeNote(60, HandAssignment.RIGHT, 0L))),
+            PracticeStep(1, 1920L, 2, 1.0, listOf(makeNote(62, HandAssignment.RIGHT, 1920L))),
+            PracticeStep(2, 3840L, 3, 1.0, listOf(makeNote(64, HandAssignment.RIGHT, 3840L))),
+        )
+        val repeats = listOf(
+            MeasureRepeatInfo(measureNumber = 1, repeatStart = true),
+            MeasureRepeatInfo(measureNumber = 2, repeatEnd = true, voltaLabel = "1.", voltaStart = true, voltaEnd = true),
+            MeasureRepeatInfo(measureNumber = 3, voltaLabel = "2.", voltaStart = true, voltaEnd = true),
+        )
+        val base = buildPreparedScore()
+        val prepared = PreparedScore(
+            score = base.score.copy(repeatInfos = repeats),
+            steps = steps,
+            measures = listOf(
+                MeasureInfo(1, 0L, 1920L, TimeSigChange(0L, 4, 4)),
+                MeasureInfo(2, 1920L, 1920L, TimeSigChange(0L, 4, 4)),
+                MeasureInfo(3, 3840L, 1920L, TimeSigChange(0L, 4, 4)),
+            ),
+        )
+        val engine = PracticeEngine(prepared)
+
+        // Pass 1: Bar 1 -> Bar 2 (1. :|) -> jumps back to Bar 1
+        assertEquals(1, engine.snapshot().currentMeasure)
+        engine.onNoteOn(60); engine.onNoteOff(60)
+        assertEquals(2, engine.snapshot().currentMeasure)
+        engine.onNoteOn(62); engine.onNoteOff(62)
+        assertEquals(1, engine.snapshot().currentMeasure)
+
+        // Pass 2: Bar 1 -> skips Bar 2 (1.) -> lands directly on Bar 3 (2.) -> completes
+        engine.onNoteOn(60); engine.onNoteOff(60)
+        assertEquals(3, engine.snapshot().currentMeasure)
+        engine.onNoteOn(64); engine.onNoteOff(64)
+        assertTrue(engine.snapshot().isComplete)
+
+        // Reset clears repeat history so it repeats again.
+        engine.reset()
+        engine.onNoteOn(60); engine.onNoteOff(60)
+        assertEquals(2, engine.snapshot().currentMeasure)
+    }
 }

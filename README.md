@@ -11,15 +11,15 @@ A non-gamified, Kotlin-first Android piano learning app focused on **Bluetooth L
 
 ## Highlights
 - **Sheet-Music Practice:** Grand staff with rhythmic beat spacing, per-staff rest planning, pickup/anacrusis measures, beaming, triplets, mid-measure accidentals, `8va`/`8vb` brackets, ties/slurs, dynamics, hairpins (`<`/`>` from MusicXML/MuseScore or inferred from MIDI velocity ramps), collision-free sustain pedal (`Ped.`/`*`), DP auto-fingering for `.mid`, and long-press fingering overrides (`1`–`5`).
-- **Practice Tools:** Wait-for-note mode, Simple Mode (sheet only), Dark Sheet mode, multi-bar Repeat loops, hand separation (Both / Right / Left + split point), Tempo Guide with woodblock click & millisecond timing readout, direct top-bar Play/Stop.
+- **Practice Tools:** Wait-for-note mode, written repeat barline (`|: :|`) & volta (`1.`, `2.`) unrolling, toggleable note-duration tracking (CC 64 sustain aware), minimum hit velocity cutoff, Simple Mode (sheet only), Dark Sheet mode, multi-bar Repeat loops, hand separation (Both / Right / Left + split point), Tempo Guide with woodblock click & millisecond timing/hold readouts, direct top-bar Play/Stop.
 - **Sheet-Music Gestures:**
   - **Single tap** on a measure — jump directly to that bar (or select start/end bars while in Repeat mode)
   - **Double tap** anywhere on the sheet — open **Quick Settings** (hands, tempo, play, simple mode, dark sheet, auto-fingering, repeat, reset)
   - **Triple tap** on a measure — start **Repeat bar selection** right on that bar
   - **Long press** on any note — edit or clear its fingering (`1`–`5`)
-- **Built-in Audio & MIDI Out:** Pure-Kotlin 24-voice piano synth (`Grand` / `Felt` voices) plus direct MIDI output back to the FP-10 (`Out: FP-10`).
-- **Themes & Appearance:** Material 3 Expressive (`M3E`) with **System / Dark / Light** modes, 5 color palettes (`Slate`, `Sage`, `Amber`, `Plum`, and Android 12+ `Dynamic` Material You), plus an independent Dark Sheet toggle.
-- **Library, Formats & Recordings:** M3E score library with search, nested folders, non-destructive score rename, direct import of **`.mid`/`.midi`**, **MusicXML (`.musicxml`/`.xml`/`.mxl`)**, and **MuseScore (`.mscz`/`.mscx`)**, Android **"Open with Piano Trainer"** & Share integration, SMF Type 0 recording/playback/export, and persistent Practice Insights + offline Practice Coach.
+- **Built-in Audio & MIDI Out:** Pure-Kotlin 24-voice piano synth (`Grand` / `Felt` voices with stiff-string inharmonicity, per-partial decay, continuous unison detuning, and hammer transient) plus direct MIDI output back to the FP-10 (`Out: FP-10`).
+- **Themes & Appearance:** Material 3 Expressive (`M3E`) with **System / Dark / Light** modes, 5 color palettes (`Slate`, `Sage`, `Amber`, `Plum`, and Android 12+ `Dynamic` Material You), plus an independent Dark Sheet toggle, all accessed via the **Settings gear icon**.
+- **Library, Formats & Recordings:** M3E score library with search, sorting (`Recent` / `Title` / `BPM` / `Key`), nested folders, non-destructive score rename, direct import of **`.mid`/`.midi`**, **MusicXML (`.musicxml`/`.xml`/`.mxl`)**, and **MuseScore (`.mscz`/`.mscx`)**, Android **"Open with Piano Trainer"** & Share integration, SMF Type 0 recording/playback/export, and persistent Practice Insights (incl. chord-spread / RH–LH sync timing & cross-piece summary) + offline Practice Coach.
 
 ## Screenshots
 

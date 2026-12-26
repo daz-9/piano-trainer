@@ -58,12 +58,12 @@ Roland FP-10 (BLE-MIDI GATT or USB MIDI)
 - **`MusicXmlImporter.kt`** — Parses `.musicxml`/`.xml`/`.mxl` (ZIP): staff assignments, `<backup>`/`<forward>`, chords, exact `MeasureBoundary` (pickup bars), fingerings, ties/slurs, dynamics, pedals, wedges, articulations, repeat barlines & volta endings.
 - **`MuseScoreImporter.kt`** — Parses `.mscz` (ZIP) & `.mscx` (MuseScore 3 & 4): exact MIDI pitches, multi-voice measures, pickup `len`, tuplets, fingerings, ties/slurs, dynamics, hairpins, pedals, articulations, repeat barlines & voltas.
 - **`NotationModel.kt`** — `NotationMapper` (`prepare`, `spellPitch`, mid-measure accidental tracking, `chooseClef` cross-staff logic, `computeChordNoteheadOffsets`, `planOctavaShifts`), `NoteDurationClassifier` (incl. triplets), `MeasureRestPlanner` (per-staff gap rests + MuseScore gate snapping), `SystemVerticalLayout` (dynamic row height).
-- **`PracticeEngine.kt`** — Non-gamified wait-for-note state machine: step progression, hand filtering (`BOTH`/`RIGHT`/`LEFT`), measure loops, held-key protection, jump/reset.
+- **`PracticeEngine.kt`** — Non-gamified wait-for-note state machine: step progression, hand filtering (`BOTH`/`RIGHT`/`LEFT`), manual A–B measure loops, written repeat barline (`|: :|`) & `1.`/`2.` volta unrolling (`advanceForPlayback`), held-key protection, jump/reset.
 - **`AutoFingering.kt`** — Pure-Kotlin DP auto-fingering heuristic for `.mid` files. **Visual-only** via `AutoFingering.overlayFor(score)` so toggling it never resets `PracticeEngine`.
-- **`RhythmTracker.kt`** — Tempo-mode onset delta tracker (`±85 ms` on-time window, ignores `>600 ms` outliers).
+- **`RhythmTracker.kt`** — Tempo-mode onset delta tracker (`RhythmTracker`, `±85 ms` on-time window) and note-duration hold tracker (`DurationTracker`, CC 64 sustain aware, ignores `<60 ms` and `>4×` outliers).
 - **`PracticeInsights.kt` & `PracticeHistoryRepository.kt` & `PracticeCoach.kt`** — Tracks per-score mistakes/hesitation, persists `practice_history.json`, and generates offline diagnoses + 1-tap drill prescriptions.
 - **`ScoreRepository.kt`** — Manages `filesDir/scores/`, format auto-detection (extension + magic bytes/ZIP peek), and non-destructive title overrides.
-- **`ScorePrefsRepository.kt`** — SharedPreferences for per-score prefs (track assignments, split point, tempo %, fingering overrides, title overrides) and global prefs (`simple_mode`, `piano_voice`, `theme_mode`, `theme_palette`, `dark_sheet_music`, `min_hit_velocity`).
+- **`ScorePrefsRepository.kt`** — SharedPreferences for per-score prefs (track assignments, split point, tempo %, fingering overrides, title overrides, last opened timestamp) and global prefs (`simple_mode`, `piano_voice`, `theme_mode`, `theme_palette`, `dark_sheet_music`, `min_hit_velocity`, `duration_tracking`, `library_sort`).
 - **`FolderTree.kt` & `FolderRepository.kt`** — Pure-Kotlin virtual nested folder tree + JSON persistence.
 - **`SampleScore.kt`** — Built-in "Ode to Joy" sample score.
 
@@ -74,7 +74,7 @@ Roland FP-10 (BLE-MIDI GATT or USB MIDI)
 - **`PracticeChrome.kt`** — Extracted UI chrome for `PracticeScreen`: `PracticeTopBar`, `PracticeTempoBar`, `PracticeBottomReadout`, `FingeringEditorDialog`, `RenameScoreDialog`, `QuickPracticeSettingsDialog`.
 - **`SheetMusicView.kt`** — Stationary 4-measure grand-staff `Canvas` renderer (`Bravura.otf` SMuFL): rhythmic beat spacing, `MeasureRestPlanner` rests, beaming + triplets, second-interval chord offsetting, articulations, ties/slurs, dynamics, hairpins, collision-free pedals, `8va`/`8vb`, repeat barlines & volta brackets, and multi-tap gestures (`onTap`, `onDoubleTap`, `onTripleTap`, `onLongPress`).
 - **`PianoKeyboardView.kt`** — Interactive 88-key visualizer with velocity coloring & expected-note highlights.
-- **`GlobalSettingsSheet.kt`** — Global settings bottom sheet (Minimum Hit Velocity cutoff slider, Appearance mode, M3E palettes, White/Dark Sheet Paper).
+- **`GlobalSettingsSheet.kt`** — Global settings bottom sheet (Minimum Hit Velocity cutoff slider, Note Duration Tracking toggle, Appearance mode, M3E palettes, White/Dark Sheet Paper) plus `SettingsGearButton`.
 - **`PracticeToolsSheet.kt`**, **`TrackAssignmentSheet.kt`**, **`TroubleSpotsSheet.kt`**, **`RecordingsSheet.kt`**, **`MidiConnectionSheet.kt`** — Secondary modal bottom sheets.
 - **`MidiMonitorScreen.kt`** / **`ThemeSheet.kt`** — Legacy/standalone components (superseded by `MidiConnectionSheet` and `GlobalSettingsSheet`).
 

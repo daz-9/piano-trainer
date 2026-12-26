@@ -41,6 +41,41 @@ class PracticeEngine(
     private val carryoverPitches = LinkedHashSet<Int>()
     private var isComplete: Boolean = activeSteps.isEmpty()
 
+    // Written repeat barline & volta (1st/2nd ending) playback plan.
+    private val completedRepeats = HashSet<Int>()
+    private val repeatTargetByEndMeasure: Map<Int, Int>
+    private val firstEndingEndByMeasure: Map<Int, Int>
+
+    init {
+        val sortedRepeats = prepared.score.repeatInfos.sortedBy { it.measureNumber }
+        val targets = HashMap<Int, Int>()
+        val firstEndings = HashMap<Int, Int>()
+        val firstMeasure = prepared.measures.firstOrNull()?.number
+            ?: prepared.steps.firstOrNull()?.measureNumber
+            ?: 1
+        var lastRepeatStart = firstMeasure
+        val pendingFirstEndingBars = mutableListOf<Int>()
+
+        for (info in sortedRepeats) {
+            if (info.repeatStart) {
+                lastRepeatStart = info.measureNumber
+            }
+            if (info.voltaLabel != null && info.voltaLabel.trimStart().startsWith("1")) {
+                pendingFirstEndingBars.add(info.measureNumber)
+            }
+            if (info.repeatEnd) {
+                targets[info.measureNumber] = lastRepeatStart
+                for (bar in pendingFirstEndingBars) {
+                    firstEndings[bar] = info.measureNumber
+                }
+                pendingFirstEndingBars.clear()
+                lastRepeatStart = info.measureNumber + 1
+            }
+        }
+        repeatTargetByEndMeasure = targets
+        firstEndingEndByMeasure = firstEndings
+    }
+
     private fun filterSteps(): List<PracticeStep> {
         val handFiltered = prepared.steps.mapNotNull { step ->
             val notes = when (handFilter) {
@@ -79,6 +114,7 @@ class PracticeEngine(
         handFilter = filter
         activeSteps = filterSteps()
         currentStepIndex = 0
+        completedRepeats.clear()
         isComplete = activeSteps.isEmpty()
     }
 
@@ -87,6 +123,7 @@ class PracticeEngine(
         loopEndMeasure = endMeasure
         activeSteps = filterSteps()
         currentStepIndex = 0
+        completedRepeats.clear()
         isComplete = activeSteps.isEmpty()
     }
 
@@ -95,6 +132,7 @@ class PracticeEngine(
         isComplete = activeSteps.isEmpty()
         pressedPitches.clear()
         carryoverPitches.clear()
+        completedRepeats.clear()
     }
 
     fun jumpToStep(index: Int) {
@@ -148,10 +186,57 @@ class PracticeEngine(
         return snapshot()
     }
 
+    /**
+     * Advances the guided Tempo Guide playhead, honoring both manual A–B loops
+     * and written repeat barlines / 1st–2nd volta endings.
+     */
+    fun advanceForPlayback(): PracticeSnapshot {
+        if (!isComplete && activeSteps.isNotEmpty()) {
+            carryoverPitches.clear()
+            advanceStep()
+        }
+        return snapshot()
+    }
+
     private fun advanceStep() {
+        val curStep = activeSteps.getOrNull(currentStepIndex) ?: return
+        val nextStep = activeSteps.getOrNull(currentStepIndex + 1)
+        val hasManualLoop = loopStartMeasure != null && loopEndMeasure != null
+
+        // Written repeat barline (:|) jump back to matching |: (or start) once, when no manual loop is active.
+        if (!hasManualLoop && (nextStep == null || nextStep.measureNumber != curStep.measureNumber)) {
+            val endBar = curStep.measureNumber
+            val targetBar = repeatTargetByEndMeasure[endBar]
+            if (targetBar != null && endBar !in completedRepeats) {
+                completedRepeats.add(endBar)
+                val jumpIdx = activeSteps.indexOfFirst { it.measureNumber >= targetBar }
+                if (jumpIdx >= 0) {
+                    currentStepIndex = jumpIdx
+                    return
+                }
+            }
+        }
+
         if (currentStepIndex < activeSteps.lastIndex) {
-            currentStepIndex++
-        } else if (loopStartMeasure != null && loopEndMeasure != null) {
+            var nextIdx = currentStepIndex + 1
+            // On the second pass, skip 1st-ending bars whose repeat has already been taken.
+            if (!hasManualLoop) {
+                while (nextIdx < activeSteps.size) {
+                    val mNum = activeSteps[nextIdx].measureNumber
+                    val closingRepeat = firstEndingEndByMeasure[mNum]
+                    if (closingRepeat != null && closingRepeat in completedRepeats) {
+                        nextIdx++
+                    } else {
+                        break
+                    }
+                }
+            }
+            if (nextIdx < activeSteps.size) {
+                currentStepIndex = nextIdx
+            } else {
+                isComplete = true
+            }
+        } else if (hasManualLoop) {
             // Seamlessly wrap inside A-B loop.
             currentStepIndex = 0
         } else {
