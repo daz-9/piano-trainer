@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
             var activeScore by remember { mutableStateOf<Pair<String, Score>?>(null) }
             var importStatus by remember { mutableStateOf<String?>(null) }
             var showMidiSheet by remember { mutableStateOf(false) }
-            var showThemeSheet by remember { mutableStateOf(false) }
+            var showGlobalSettings by remember { mutableStateOf(false) }
             var themeMode by remember {
                 mutableStateOf(
                     runCatching { ThemeMode.valueOf(prefsRepository.loadThemeMode()) }
@@ -109,10 +109,10 @@ class MainActivity : ComponentActivity() {
                 themePalette = themePalette,
             ) {
                 // Handle Android system back gesture/button cleanly instead of finishing the Activity.
-                BackHandler(enabled = showMidiSheet || showThemeSheet || activeScore != null || currentFolderId != null) {
+                BackHandler(enabled = showMidiSheet || showGlobalSettings || activeScore != null || currentFolderId != null) {
                     when {
                         showMidiSheet -> showMidiSheet = false
-                        showThemeSheet -> showThemeSheet = false
+                        showGlobalSettings -> showGlobalSettings = false
                         activeScore != null -> activeScore = null
                         currentFolderId != null -> {
                             currentFolderId = folderState.folders
@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onOpenMidiSheet = { showMidiSheet = true },
-                        onOpenThemeSheet = { showThemeSheet = true },
+                        onOpenGlobalSettings = { showGlobalSettings = true },
                         onStartDrill = { drillScore ->
                             activeScore = "__drill_${drillScore.title.hashCode()}__" to drillScore
                         },
@@ -239,7 +239,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onBackToLibrary = { activeScore = null },
                         onOpenMidiSheet = { showMidiSheet = true },
-                        onOpenGlobalSettings = { showThemeSheet = true },
+                        onOpenGlobalSettings = { showGlobalSettings = true },
                     )
                 }
 
@@ -250,7 +250,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (showThemeSheet) {
+                if (showGlobalSettings) {
                     GlobalSettingsSheet(
                         minHitVelocity = minHitVelocity,
                         durationTrackingEnabled = durationTrackingEnabled,
@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
                             darkSheetMusic = next
                             prefsRepository.saveDarkSheetMusic(next)
                         },
-                        onDismiss = { showThemeSheet = false },
+                        onDismiss = { showGlobalSettings = false },
                     )
                 }
             }

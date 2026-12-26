@@ -31,7 +31,6 @@ import dev.daz.pianotrainer.audio.PianoVoice
 import dev.daz.pianotrainer.audio.SimplePianoSynth
 import dev.daz.pianotrainer.midi.FinishedRecording
 import dev.daz.pianotrainer.midi.MidiConnectionManager
-import dev.daz.pianotrainer.midi.MidiEvent
 import dev.daz.pianotrainer.midi.MidiRecorder
 import dev.daz.pianotrainer.midi.MidiRecordingRepository
 import dev.daz.pianotrainer.midi.StoredRecording
@@ -44,6 +43,7 @@ import dev.daz.pianotrainer.score.PracticeCoach
 import dev.daz.pianotrainer.score.PracticeEngine
 import dev.daz.pianotrainer.score.PracticeHandFilter
 import dev.daz.pianotrainer.score.PracticeHistoryRepository
+import dev.daz.pianotrainer.score.PracticeSessionCoordinator
 import dev.daz.pianotrainer.score.RhythmSummary
 import dev.daz.pianotrainer.score.RhythmTracker
 import dev.daz.pianotrainer.score.SavedScorePrefs
@@ -106,6 +106,10 @@ fun PracticeScreen(
     val durationTracker = remember(scoreId) { DurationTracker() }
     var durationSummary by remember(scoreId) { mutableStateOf(DurationSummary()) }
     var expectedStepAtMs by remember(scoreId) { mutableStateOf(0L) }
+    val currentTempoPercent by rememberUpdatedState(tempoPercent)
+    val currentTempoMode by rememberUpdatedState(tempoMode)
+    val currentIsTempoPlaying by rememberUpdatedState(isTempoPlaying)
+    val currentExpectedStepAtMs by rememberUpdatedState(expectedStepAtMs)
 
     var pianoVoice by remember {
         mutableStateOf(
@@ -218,86 +222,33 @@ fun PracticeScreen(
 
     // Subscribe to live MIDI NoteOn / NoteOff events to drive verification + practice insights.
     LaunchedEffect(engine, midiManager) {
-        var stepShownAtMs = System.currentTimeMillis()
-        var lastCompletedMeasure: Int? = null
-        val chordNoteOnNanos = HashMap<Int, Long>()
+        val coordinator = PracticeSessionCoordinator(initialTimeMs = System.currentTimeMillis())
 
         midiManager.events.collect { event ->
             recorder.record(event)
-            val isBelowCutoff = event is MidiEvent.NoteOn && event.velocity < currentMinHitVelocity
-            val before = engine.snapshot()
-            val after = when {
-                isBelowCutoff -> before
-                event is MidiEvent.NoteOn -> engine.onNoteOn(event.note)
-                event is MidiEvent.NoteOff -> engine.onNoteOff(event.note)
-                else -> before
-            }
-
-            if (event is MidiEvent.ControlChange && event.controller == 64 && currentDurationTracking) {
-                if (durationTracker.onSustainPedal(event.value, System.currentTimeMillis())) {
-                    durationSummary = durationTracker.summary()
+            val outcome = coordinator.onMidiEvent(
+                event = event,
+                nowMs = System.currentTimeMillis(),
+                nowNanos = System.nanoTime(),
+                engine = engine,
+                minHitVelocity = currentMinHitVelocity,
+                durationTrackingEnabled = currentDurationTracking,
+                tempoModeActive = currentTempoMode && currentIsTempoPlaying,
+                tempoPercent = currentTempoPercent,
+                expectedStepAtMs = currentExpectedStepAtMs,
+                durationTracker = durationTracker,
+                rhythmTracker = rhythmTracker,
+                insightsTracker = insightsTracker,
+            )
+            outcome.durationSummary?.let { durationSummary = it }
+            outcome.rhythmSummary?.let { rhythmSummary = it }
+            if (outcome.insightsChanged) {
+                insightsVersion++
+                coroutineScope.launch(Dispatchers.IO) {
+                    historyRepository.saveTracker(scoreId, insightsTracker)
                 }
             }
-
-            if (event is MidiEvent.NoteOff && currentDurationTracking) {
-                if (durationTracker.onNoteOff(event.note, System.currentTimeMillis())) {
-                    durationSummary = durationTracker.summary()
-                }
-            }
-
-            if (event is MidiEvent.NoteOn && !isBelowCutoff) {
-                val nowMs = System.currentTimeMillis()
-                if (event.note in before.expectedPitches) {
-                    val ts = event.timestampNanos.takeIf { it > 0L } ?: System.nanoTime()
-                    chordNoteOnNanos.putIfAbsent(event.note, ts)
-                    if (currentDurationTracking) {
-                        val expectedNote = engine.steps().getOrNull(before.stepIndex)
-                            ?.notes?.firstOrNull { it.event.pitch == event.note }
-                        if (expectedNote != null) {
-                            val scale = (tempoPercent / 100.0).coerceAtLeast(0.25)
-                            durationTracker.onNoteOn(event.note, nowMs, expectedNote.event.durationMs / scale)
-                        }
-                    }
-                }
-                if (tempoMode && isTempoPlaying && expectedStepAtMs > 0L && event.note in before.expectedPitches) {
-                    if (rhythmTracker.recordHit(nowMs, expectedStepAtMs)) {
-                        rhythmSummary = rhythmTracker.summary()
-                    }
-                }
-                val advanced = after.stepIndex != before.stepIndex || (after.isComplete && !before.isComplete)
-                if (advanced) {
-                    if (chordNoteOnNanos.size >= 2) {
-                        insightsTracker.recordChordTiming(chordNoteOnNanos)
-                    }
-                    chordNoteOnNanos.clear()
-                    val elapsed = (System.currentTimeMillis() - stepShownAtMs).coerceAtLeast(0L)
-                    insightsTracker.recordStepCompleted(
-                        expectedPitches = before.expectedPitches,
-                        fromMeasure = lastCompletedMeasure,
-                        toMeasure = before.currentMeasure,
-                        elapsedMs = elapsed,
-                    )
-                    lastCompletedMeasure = before.currentMeasure
-                    stepShownAtMs = System.currentTimeMillis()
-                    insightsVersion++
-                    coroutineScope.launch(Dispatchers.IO) {
-                        historyRepository.saveTracker(scoreId, insightsTracker)
-                    }
-                } else if (event.note in after.wrongPitches && event.note !in before.wrongPitches) {
-                    insightsTracker.recordWrongNote(
-                        expectedPitches = after.expectedPitches,
-                        wrongPitch = event.note,
-                        fromMeasure = lastCompletedMeasure,
-                        toMeasure = after.currentMeasure,
-                    )
-                    insightsVersion++
-                    coroutineScope.launch(Dispatchers.IO) {
-                        historyRepository.saveTracker(scoreId, insightsTracker)
-                    }
-                }
-            }
-
-            snapshot = after
+            snapshot = outcome.snapshot
         }
     }
 
@@ -477,29 +428,11 @@ fun PracticeScreen(
 
             // Grand-staff sheet music stage (keep full stationary page even when repeating one bar)
             val displaySteps = remember(engine, handFilter, autoFingeringOverlay, fingeringOverrides) {
-                val base = engine.allHandSteps()
-                if (autoFingeringOverlay.isEmpty() && fingeringOverrides.isEmpty()) {
-                    base
-                } else {
-                    base.map { step ->
-                        step.copy(
-                            notes = step.notes.map { sn ->
-                                val overrideKey = "${sn.event.trackIndex}:${sn.event.startTick}:${sn.event.pitch}"
-                                val overrideF = fingeringOverrides[overrideKey]
-                                if (overrideF != null) {
-                                    sn.copy(event = sn.event.copy(fingering = overrideF))
-                                } else if (sn.event.fingering != null) {
-                                    sn
-                                } else {
-                                    val f = autoFingeringOverlay[
-                                        Triple(sn.event.trackIndex, sn.event.startTick, sn.event.pitch),
-                                    ]
-                                    if (f != null) sn.copy(event = sn.event.copy(fingering = f)) else sn
-                                }
-                            },
-                        )
-                    }
-                }
+                PracticeSessionCoordinator.applyFingeringOverlays(
+                    baseSteps = engine.allHandSteps(),
+                    autoFingeringOverlay = autoFingeringOverlay,
+                    fingeringOverrides = fingeringOverrides,
+                )
             }
             val activeTick = engine.steps().getOrNull(snapshot.stepIndex)?.startTick
             val displayIdx = activeTick?.let { tick -> displaySteps.indexOfFirst { it.startTick == tick } }

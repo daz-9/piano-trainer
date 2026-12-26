@@ -6,7 +6,7 @@ Non-gamified, Kotlin-first, MIDI-only (BLE-MIDI primary + USB MIDI), tested on *
 
 ---
 
-## Implemented Features (through `v0.2.0`)
+## Implemented Features (through `v0.4.1`)
 
 ### MIDI Transport, Input & Hardware
 - **BLE-MIDI & USB MIDI** (`MidiConnectionManager`) — in-app BLE-MIDI scanner/connector with auto-reconnect, USB MIDI hot-plug, Running Status, Note-On velocity `0` as Note-Off, CC 64 sustain pedal, system real-time filtering, raw MIDI debug log, and `sensorLandscape` + `configChanges` orientation lock so rotation never drops BLE.
@@ -15,7 +15,7 @@ Non-gamified, Kotlin-first, MIDI-only (BLE-MIDI primary + USB MIDI), tested on *
 - **Live 88-key Visualizer** (`PianoKeyboardView`) — velocity-colored active keys and sustain indicator.
 
 ### Score Library, Formats & Organization
-- **M3E Score Library** (`ScoreLibraryScreen`) with search, sorting (`Recent` / `Title` / `BPM` / `Key`), nested virtual folders (`FolderTree` / `FolderRepository`), and non-destructive score rename (`Title ✎`).
+- **M3E Score Library** (`ScoreLibraryScreen` / `ScoreLibraryCards`) with search, sorting (`Recent` / `Title` / `BPM` / `Key`), nested virtual folders (`FolderTree` / `FolderRepository`), **long-press drag-and-drop moving** of scores into folders, and non-destructive score rename (`Title ✎`).
 - **Importers** — Standard MIDI Files (`.mid`/`.midi`), MusicXML (`.musicxml`/`.xml`), compressed MusicXML (`.mxl`), and direct **MuseScore (`.mscz`/`.mscx`, v3 & v4)** with magic-byte/ZIP auto-detection.
 - **Android "Open With" & Share Integration** — `ACTION_VIEW` + `ACTION_SEND` (`singleTop`) opens `.mid`, `.mxl`, `.musicxml`, `.xml`, `.mscz`, `.mscx` directly into practice.
 - **Track & Hand Assignment** (`TrackAssignmentSheet`) — Right Hand, Left Hand, Both (with split point), or Mute.
@@ -25,7 +25,7 @@ Non-gamified, Kotlin-first, MIDI-only (BLE-MIDI primary + USB MIDI), tested on *
 - **Rhythmic beat spacing, per-staff rest planning (`MeasureRestPlanner`), & pickup/anacrusis measures** (`MeasureBoundary`), plus empty-measure preservation.
 - **Dynamic staff layout & cross-staff cleffing** (`NotationMapper.chooseClef`, `SystemVerticalLayout.compute`), **second-interval chord notehead offsetting** (`computeChordNoteheadOffsets`), and automatic **`8va` / `8vb`** octave brackets.
 - **Eighth/sixteenth beaming & triplet detection** (`3` numerals), mid-measure accidental tracking + natural signs, mid-piece key/time signature changes.
-- **Expressive markings** — ties, slurs, dynamics, **staccato dots, accents (`>`), fermatas (`𝄐`)**, **hairpin wedges** (`<`/`>` from MusicXML/MuseScore or inferred from MIDI velocity ramps), collision-free **sustain pedal markings** (`Ped.`/`*`), and **repeat barlines (`|: :|`) + volta ending brackets (`1.`, `2.`)**.
+- **Expressive markings** — ties, slurs, dynamics, **staccato dots, accents (`>`), fermatas (`𝄐`)**, **multi-voice per-voice stem directions, cue-sized slashed grace notes, trill (`tr`) & mordent ornaments**, **hairpin wedges** (`<`/`>` from MusicXML/MuseScore or inferred from MIDI velocity ramps), collision-free **sustain pedal markings** (`Ped.`/`*`), and **repeat barlines (`|: :|`) + volta ending brackets (`1.`, `2.`)**.
 - **Fingering** — MusicXML & MuseScore fingerings, visual-only DP **Auto-Fingering** overlay for `.mid`, and **long-press any note** to edit/clear `1`–`5` overrides persisted per score.
 
 ### Practice Engine, Gestures, Audio & Themes
@@ -35,14 +35,13 @@ Non-gamified, Kotlin-first, MIDI-only (BLE-MIDI primary + USB MIDI), tested on *
 - **Pure-Kotlin polyphonic piano synth** (`SimplePianoSynth`, 24-voice, `44.1 kHz`) with persisted **`Grand` / `Felt`** voices, stiff-string inharmonicity, per-partial decay, continuous unison detuning, velocity-mapped brightness, filtered hammer transient, and soundboard LP warmth.
 - **Themes & Appearance** (`AppTheme`, `GlobalSettingsSheet`) — `System` / `Dark` / `Light` modes, 5 M3E palettes (`Slate`, `Sage`, `Amber`, `Plum`, Android 12+ `Dynamic`), plus independent White/Dark Sheet Paper toggle.
 - **MIDI Recording & Takes** (`RecordingsSheet`) — record SMF Type 0 takes (`yyyy-MM-ddTHH-mm-ssZ_ScoreName.mid`), rename, export, delete, and preview with synced keyboard + Tablet/FP-10 audio.
+- **Live free-play chord & interval detector** (`ChordDetector` in `PracticeBottomReadout`) — quiet real-time readout with root-position tie-breaking and slash inversions.
+- **Scales, arpeggios & diatonic triad drills** (`DrillGenerator` + `DrillsDialog`) — configurable root, mode, octave range, and hands (RH / LH / Both).
 - **Practice Insights & Offline Coach** (`PracticeInsights`, `PracticeHistoryRepository`, `PracticeCoach`, `TroubleSpotsSheet`) — includes **chord-spread & RH–LH sync timing (`ms`)** and an **Across All Pieces** cross-piece summary.
 
 ---
 
-## Remaining Roadmap (Most → Least Impactful)
+## Remaining Roadmap
 
-1. **Live free-play chord & interval detector** — quiet readout ("what chord am I holding?").
-2. **Scales, arpeggios & chord drills** — configurable root, mode, octave range, and hands.
-3. **Multi-voice polyphony & ornaments** — independent stem directions per voice, grace notes, trills/mordents.
-4. **Drag-and-drop folders** — optional upgrade over `⋮ → Move to folder…`.
-5. **Real SoundFont (`.sf2`) playback & optional BYO-key LLM tips** — low priority.
+1. **Real SoundFont (`.sf2`) playback & optional BYO-key LLM tips** — low priority.
+2. **Compose UI / instrumentation tests** — optional polish.
