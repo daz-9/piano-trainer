@@ -114,6 +114,147 @@ data class PreparedScore(
 )
 
 /**
+ * A planned rest glyph on one staff (treble or bass) at a specific tick within a measure.
+ */
+data class StaffRest(
+    val startTick: Long,
+    val durationTicks: Long,
+    val duration: NoteVisualDuration,
+    val dotted: Boolean = false,
+    val isWholeMeasure: Boolean = false,
+)
+
+/**
+ * Computes accurate per-staff rests for a single measure by finding uncovered rhythmic gaps
+ * after snapping playback gate durations (e.g. MuseScore's ~95% note length) to the notation grid.
+ */
+object MeasureRestPlanner {
+    /**
+     * Snaps a raw note duration up to the nearest standard rhythmic value when it's within
+     * typical MIDI playback articulation shortening (82%..100% of a standard value).
+     */
+    fun snapGateDuration(durationTicks: Long, tpq: Int): Long {
+        val t = tpq.coerceAtLeast(1).toDouble()
+        val standardBeats = doubleArrayOf(4.0, 3.0, 2.0, 1.5, 1.0, 0.75, 0.5, 0.25)
+        val beats = durationTicks.coerceAtLeast(1L).toDouble() / t
+        for (std in standardBeats) {
+            if (beats >= std * 0.82 && beats <= std * 1.06) {
+                return (std * t).toLong().coerceAtLeast(1L)
+            }
+        }
+        return durationTicks.coerceAtLeast(1L)
+    }
+
+    fun planForMeasure(
+        measure: MeasureInfo,
+        measureSteps: List<PracticeStep>,
+        clef: StaffClef,
+        tpq: Int,
+    ): List<StaffRest> {
+        val mStart = measure.startTick
+        val mEnd = mStart + measure.lengthTicks
+        val minGap = (tpq / 6L).coerceAtLeast(1L) // Ignore tiny articulation gaps (< ~1/6 beat)
+
+        val intervals = mutableListOf<Pair<Long, Long>>()
+        for (step in measureSteps) {
+            for (note in step.notes) {
+                if (note.clef != clef) continue
+                val s = step.startTick.coerceIn(mStart, mEnd)
+                val snappedDur = snapGateDuration(note.event.durationTicks, tpq)
+                val e = (step.startTick + snappedDur).coerceIn(s, mEnd)
+                if (e > s) intervals.add(s to e)
+            }
+        }
+
+        if (intervals.isEmpty()) {
+            return listOf(
+                StaffRest(
+                    startTick = mStart,
+                    durationTicks = measure.lengthTicks,
+                    duration = NoteVisualDuration.WHOLE,
+                    isWholeMeasure = true,
+                ),
+            )
+        }
+
+        // Merge overlapping/adjacent note intervals (within minGap tolerance).
+        intervals.sortBy { it.first }
+        val merged = mutableListOf<Pair<Long, Long>>()
+        for ((s, e) in intervals) {
+            val prev = merged.lastOrNull()
+            if (prev != null && s <= prev.second + minGap) {
+                merged[merged.lastIndex] = prev.first to maxOf(prev.second, e)
+            } else {
+                merged.add(s to e)
+            }
+        }
+
+        val rests = mutableListOf<StaffRest>()
+        var cursor = mStart
+        for ((s, e) in merged) {
+            if (s - cursor >= minGap) {
+                emitSplitRests(cursor, s, mStart, tpq, minGap, rests)
+            }
+            if (e > cursor) cursor = e
+        }
+        if (mEnd - cursor >= minGap) {
+            emitSplitRests(cursor, mEnd, mStart, tpq, minGap, rests)
+        }
+        return rests
+    }
+
+    private fun emitSplitRests(
+        gapStart: Long,
+        gapEnd: Long,
+        measureStart: Long,
+        tpq: Int,
+        minGap: Long,
+        out: MutableList<StaffRest>,
+    ) {
+        val t = tpq.toLong().coerceAtLeast(1L)
+        // Candidate rest durations in ticks (largest first).
+        val candidates = listOf(
+            Triple(t * 4L, NoteVisualDuration.WHOLE, false),
+            Triple(t * 3L, NoteVisualDuration.HALF, true),
+            Triple(t * 2L, NoteVisualDuration.HALF, false),
+            Triple((t * 3L) / 2L, NoteVisualDuration.QUARTER, true),
+            Triple(t, NoteVisualDuration.QUARTER, false),
+            Triple(t / 2L, NoteVisualDuration.EIGHTH, false),
+            Triple(t / 4L, NoteVisualDuration.SIXTEENTH, false),
+        )
+
+        var pos = gapStart
+        var safety = 0
+        while (gapEnd - pos >= minGap && safety++ < 16) {
+            val rem = gapEnd - pos
+            val offsetInMeasure = pos - measureStart
+            val onBeatBoundary = (offsetInMeasure % t) < minGap || (t - (offsetInMeasure % t)) < minGap
+
+            // Pick the largest standard rest that fits; if starting off-beat (e.g. +0.5),
+            // prefer completing the current beat first with an eighth/sixteenth rest.
+            val chosen = candidates.firstOrNull { (dur, _, dotted) ->
+                val fits = dur <= rem + minGap
+                if (!fits) return@firstOrNull false
+                if (!onBeatBoundary && dur >= t) return@firstOrNull false
+                if (dotted && !onBeatBoundary) return@firstOrNull false
+                true
+            } ?: candidates.last()
+
+            val actualDur = minOf(chosen.first, rem).coerceAtLeast(1L)
+            out.add(
+                StaffRest(
+                    startTick = pos,
+                    durationTicks = actualDur,
+                    duration = chosen.second,
+                    dotted = chosen.third,
+                ),
+            )
+            pos += chosen.first
+        }
+    }
+}
+
+/**
  * Pure vertical spacing geometry (in staff-space units) for one grand-staff system.
  * Expands automatically when a system has high/low ledger lines or cross-staff notes so
  * nothing is ever clipped off the Canvas or collides with the opposite staff.
@@ -406,6 +547,17 @@ object NotationMapper {
     private fun buildMeasures(score: Score, tpq: Int): List<MeasureInfo> {
         val timeSigs = score.timeSignatures.sortedBy { it.tick }
             .ifEmpty { listOf(TimeSigChange(0L, 4, 4)) }
+        if (score.measureBoundaries.isNotEmpty()) {
+            return score.measureBoundaries.map { mb ->
+                val ts = timeSigs.lastOrNull { it.tick <= mb.startTick } ?: timeSigs.first()
+                MeasureInfo(
+                    number = mb.number,
+                    startTick = mb.startTick,
+                    lengthTicks = mb.lengthTicks.coerceAtLeast(1L),
+                    timeSig = ts,
+                )
+            }
+        }
         val total = maxOf(score.totalTicks, tpq.toLong() * 4L)
         val result = mutableListOf<MeasureInfo>()
 

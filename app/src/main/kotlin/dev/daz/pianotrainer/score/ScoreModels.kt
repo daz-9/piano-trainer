@@ -96,6 +96,15 @@ data class ScorePart(
         get() = if (notes.isEmpty()) 60.0 else notes.sumOf { it.pitch }.toDouble() / notes.size
 }
 
+/**
+ * Explicit measure boundary from MusicXML (preserves pickup / anacrusis measures and partial bars).
+ */
+data class MeasureBoundary(
+    val number: Int,
+    val startTick: Long,
+    val lengthTicks: Long,
+)
+
 data class Score(
     val title: String,
     val smfFormat: Int,
@@ -109,6 +118,7 @@ data class Score(
     val dynamics: List<DynamicMarking> = emptyList(),
     val pedalMarkings: List<PedalMarking> = emptyList(),
     val hairpins: List<HairpinMarking> = emptyList(),
+    val measureBoundaries: List<MeasureBoundary> = emptyList(),
 ) {
     val initialBpm: Double
         get() = tempoChanges.firstOrNull()?.bpm ?: 120.0

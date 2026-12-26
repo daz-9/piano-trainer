@@ -209,4 +209,78 @@ class NotationModelTest {
         )
         assertTrue(NotationMapper.planOctavaShifts(listOf(PracticeStep(0, 0L, 1, 1.0, listOf(mid))), 1).isEmpty())
     }
+
+    @Test
+    fun restPlannerHandlesFurEliseLeadingMidBarAndTrailingRests() {
+        val tpq = 480
+        val ts = TimeSigChange(0L, 3, 4)
+
+        // Bar 1 (pickup): E5@960 (dur 227), D#5@1200 (dur 227) -> leading HALF rest at tick 0 in treble, whole rest in bass.
+        val bar1 = MeasureInfo(1, 0L, 1440L, ts)
+        val b1Steps = listOf(
+            PracticeStep(0, 960L, 1, 3.0, listOf(StaffNote(NoteEvent(76, 80, 960L, 227L, 0.0, 200.0, 0, 0), HandAssignment.RIGHT, StaffClef.TREBLE, NotationMapper.spellPitch(76, 0)))),
+            PracticeStep(1, 1200L, 1, 3.5, listOf(StaffNote(NoteEvent(75, 80, 1200L, 227L, 0.0, 200.0, 0, 0), HandAssignment.RIGHT, StaffClef.TREBLE, NotationMapper.spellPitch(75, 0)))),
+        )
+        val b1Treble = MeasureRestPlanner.planForMeasure(bar1, b1Steps, StaffClef.TREBLE, tpq)
+        assertEquals(1, b1Treble.size)
+        assertEquals(0L, b1Treble[0].startTick)
+        assertEquals(NoteVisualDuration.HALF, b1Treble[0].duration)
+        val b1Bass = MeasureRestPlanner.planForMeasure(bar1, b1Steps, StaffClef.BASS, tpq)
+        assertEquals(1, b1Bass.size)
+        assertTrue(b1Bass[0].isWholeMeasure)
+
+        // Bar 3: RH A4@2880(455), C4@3600(227), E4@3840(227), A4@4080(227); LH A3@2880(911)
+        // -> Treble has 1 EIGHTH rest at 3360; Bass has 1 QUARTER rest at 3840.
+        val bar3 = MeasureInfo(3, 2880L, 1440L, ts)
+        val b3Steps = listOf(
+            PracticeStep(
+                0, 2880L, 3, 1.0,
+                listOf(
+                    StaffNote(NoteEvent(69, 80, 2880L, 455L, 0.0, 400.0, 0, 0), HandAssignment.RIGHT, StaffClef.TREBLE, NotationMapper.spellPitch(69, 0)),
+                    StaffNote(NoteEvent(57, 80, 2880L, 911L, 0.0, 800.0, 0, 1), HandAssignment.LEFT, StaffClef.BASS, NotationMapper.spellPitch(57, 0)),
+                ),
+            ),
+            PracticeStep(1, 3600L, 3, 2.5, listOf(StaffNote(NoteEvent(60, 80, 3600L, 227L, 0.0, 200.0, 0, 0), HandAssignment.RIGHT, StaffClef.TREBLE, NotationMapper.spellPitch(60, 0)))),
+            PracticeStep(2, 3840L, 3, 3.0, listOf(StaffNote(NoteEvent(64, 80, 3840L, 227L, 0.0, 200.0, 0, 0), HandAssignment.RIGHT, StaffClef.TREBLE, NotationMapper.spellPitch(64, 0)))),
+            PracticeStep(3, 4080L, 3, 3.5, listOf(StaffNote(NoteEvent(69, 80, 4080L, 227L, 0.0, 200.0, 0, 0), HandAssignment.RIGHT, StaffClef.TREBLE, NotationMapper.spellPitch(69, 0)))),
+        )
+        val b3Treble = MeasureRestPlanner.planForMeasure(bar3, b3Steps, StaffClef.TREBLE, tpq)
+        assertEquals(1, b3Treble.size)
+        assertEquals(3360L, b3Treble[0].startTick)
+        assertEquals(NoteVisualDuration.EIGHTH, b3Treble[0].duration)
+
+        val b3Bass = MeasureRestPlanner.planForMeasure(bar3, b3Steps, StaffClef.BASS, tpq)
+        assertEquals(1, b3Bass.size)
+        assertEquals(3840L, b3Bass[0].startTick)
+        assertEquals(NoteVisualDuration.QUARTER, b3Bass[0].duration)
+    }
+
+    @Test
+    fun musicXmlPickupMeasurePreservesSubsequentBarlines() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="3.1">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="0" implicit="yes">
+                  <attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+                  <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><staff>1</staff></note>
+                </measure>
+                <measure number="1">
+                  <note><pitch><step>A</step><octave>4</octave></pitch><duration>3</duration><staff>1</staff></note>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+        val score = MusicXmlImporter.import(xml.toByteArray(), isCompressedMxl = false)
+        val prepared = NotationMapper.prepare(score)
+        assertEquals(2, prepared.measures.size)
+        assertEquals(0, prepared.measures[0].number)
+        assertEquals(480L, prepared.measures[0].lengthTicks)
+        assertEquals(1, prepared.measures[1].number)
+        assertEquals(480L, prepared.measures[1].startTick)
+        assertEquals(1440L, prepared.measures[1].lengthTicks)
+        assertEquals(0, prepared.steps[0].measureNumber)
+        assertEquals(1, prepared.steps[1].measureNumber)
+    }
 }

@@ -90,6 +90,7 @@ object MusicXmlImporter {
         val dynamics = mutableListOf<DynamicMarking>()
         val pedalMarkings = mutableListOf<PedalMarking>()
         val hairpins = mutableListOf<HairpinMarking>()
+        val measureBoundaries = mutableListOf<MeasureBoundary>()
         var openWedge: Pair<Long, Boolean>? = null // (startTick, isCrescendo)
         val notesByStaff = LinkedHashMap<Int, MutableList<RawNote>>()
         var maxTick = 0L
@@ -101,8 +102,10 @@ object MusicXmlImporter {
             var cursorTick = 0L
             var lastNoteStartTick = 0L
 
+            var measureSeq = 0
             for (measureEl in childElements(partEl, "measure")) {
                 val measureStartTick = cursorTick
+                var measureMaxTick = cursorTick
                 for (child in childElements(measureEl)) {
                     when (child.tagName) {
                         "attributes" -> {
@@ -192,6 +195,7 @@ object MusicXmlImporter {
                         "forward" -> {
                             val rawDur = textOfFirst(child, "duration")?.toLongOrNull() ?: 0L
                             cursorTick += toTargetTicks(rawDur, divisions)
+                            if (cursorTick > measureMaxTick) measureMaxTick = cursorTick
                             if (cursorTick > maxTick) maxTick = cursorTick
                         }
 
@@ -207,6 +211,7 @@ object MusicXmlImporter {
                                 lastNoteStartTick = cursorTick
                                 cursorTick += durTicks
                             }
+                            if (cursorTick > measureMaxTick) measureMaxTick = cursorTick
                             if (cursorTick > maxTick) maxTick = cursorTick
 
                             if (!isRest && !isGrace && durTicks > 0L) {
@@ -236,6 +241,19 @@ object MusicXmlImporter {
                             }
                         }
                     }
+                }
+                cursorTick = measureMaxTick
+                if (partIdx == 0 && measureMaxTick > measureStartTick) {
+                    measureSeq++
+                    val rawNum = measureEl.getAttribute("number").toIntOrNull()
+                    val num = if (rawNum != null && rawNum >= 0) rawNum else measureSeq
+                    measureBoundaries.add(
+                        MeasureBoundary(
+                            number = num,
+                            startTick = measureStartTick,
+                            lengthTicks = measureMaxTick - measureStartTick,
+                        ),
+                    )
                 }
             }
         }
@@ -295,6 +313,7 @@ object MusicXmlImporter {
             dynamics = dynamics.sortedBy { it.tick },
             pedalMarkings = pedalMarkings.sortedBy { it.tick },
             hairpins = hairpins.sortedBy { it.startTick },
+            measureBoundaries = measureBoundaries,
         )
     }
 

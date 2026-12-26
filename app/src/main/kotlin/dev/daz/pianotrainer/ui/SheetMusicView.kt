@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.daz.pianotrainer.score.MeasureInfo
+import dev.daz.pianotrainer.score.MeasureRestPlanner
 import dev.daz.pianotrainer.score.NotationMapper
 import dev.daz.pianotrainer.score.NoteDurationClassifier
 import dev.daz.pianotrainer.score.NoteVisualDuration
@@ -182,7 +184,17 @@ fun SheetMusicView(
         runCatching { Typeface.createFromAsset(context.assets, "fonts/Bravura.otf") }.getOrNull()
     }
 
-    val measureNumbers = remember(steps) { steps.map { it.measureNumber }.distinct() }
+    val measureNumbers = remember(prepared, steps) {
+        val lastStepMeasure = steps.maxOfOrNull { it.measureNumber }
+        if (lastStepMeasure != null && prepared.measures.isNotEmpty()) {
+            prepared.measures
+                .map { it.number }
+                .takeWhile { it <= lastStepMeasure }
+                .ifEmpty { steps.map { it.measureNumber }.distinct() }
+        } else {
+            steps.map { it.measureNumber }.distinct()
+        }
+    }
     val systems = remember(measureNumbers, measuresPerSystem) {
         measureNumbers.chunked(measuresPerSystem.coerceAtLeast(1))
     }
@@ -466,6 +478,7 @@ private fun GrandStaffSystemRow(
         val pedalY = bassTopY + staffHeight + staffSpacing * 2.55f
         val pedalDownGlyph = if (hasBravura) Smufl.PEDAL_DOWN else "Ped."
         val pedalUpGlyph = if (hasBravura) Smufl.PEDAL_UP else "*"
+        val measureByNum = prepared.measures.associateBy { it.number }
         val measureLenByNum = prepared.measures.associate { it.number to it.lengthTicks }
 
         fun tickToSystemX(tick: Long): Float? {
@@ -567,14 +580,53 @@ private fun GrandStaffSystemRow(
                 continue
             }
 
-            if (measureSteps.none { s -> s.notes.any { it.clef == StaffClef.TREBLE } }) {
-                drawWholeMeasureRest(trebleTopY, alpha = 0.85f)
-            }
-            if (measureSteps.none { s -> s.notes.any { it.clef == StaffClef.BASS } }) {
-                drawWholeMeasureRest(bassTopY, alpha = 0.85f)
+            val mLengthTicks = (measureLenByNum[mNum] ?: ((tpq.toLong() * 4L * mTimeSig.numerator.toLong()) / mTimeSig.denominator.coerceAtLeast(1).toLong())).coerceAtLeast(1L)
+            val mInfo = measureByNum[mNum] ?: MeasureInfo(mNum, mStartTick, mLengthTicks, mTimeSig)
+            val innerW = (mEndX - staffSpacing * 1.1f - noteAreaStart).coerceAtLeast(24f)
+            val leftPad = (staffSpacing * 0.45f).coerceAtMost(innerW * 0.12f)
+            val rightPad = (staffSpacing * 0.9f).coerceAtMost(innerW * 0.18f)
+            val usableW = (innerW - leftPad - rightPad).coerceAtLeast(12f)
+
+            fun tickToMeasureX(tick: Long): Float {
+                val frac = ((tick - mStartTick).toDouble() / mLengthTicks.toDouble()).toFloat().coerceIn(0f, 1f)
+                return noteAreaStart + leftPad + frac * usableW
             }
 
-            val innerW = (mEndX - staffSpacing * 1.1f - noteAreaStart).coerceAtLeast(24f)
+            // Compute rhythmic X positions for all steps in the measure, nudging only if consecutive steps would collide.
+            val stepXs = FloatArray(measureSteps.size) { i -> tickToMeasureX(measureSteps[i].startTick) }
+            if (stepXs.size > 1) {
+                val minGap = minOf(staffSpacing * 2.0f, usableW / stepXs.size.toFloat())
+                for (i in 1 until stepXs.size) {
+                    if (stepXs[i] - stepXs[i - 1] < minGap) {
+                        stepXs[i] = stepXs[i - 1] + minGap
+                    }
+                }
+                val maxAllowed = noteAreaStart + leftPad + usableW
+                if (stepXs.last() > maxAllowed) {
+                    val overflow = stepXs.last() - maxAllowed
+                    for (i in stepXs.indices) {
+                        stepXs[i] = (stepXs[i] - overflow).coerceAtLeast(noteAreaStart + leftPad)
+                    }
+                }
+            }
+
+            // Render accurate per-staff rests (whole-measure, leading, mid-bar, and trailing gaps).
+            val trebleRests = MeasureRestPlanner.planForMeasure(mInfo, measureSteps, StaffClef.TREBLE, tpq)
+            val bassRests = MeasureRestPlanner.planForMeasure(mInfo, measureSteps, StaffClef.BASS, tpq)
+            for (r in trebleRests) {
+                if (r.isWholeMeasure) {
+                    drawWholeMeasureRest(trebleTopY, alpha = 0.85f)
+                } else {
+                    drawInlineRest(trebleTopY, staffSpacing, tickToMeasureX(r.startTick), hasBravura, musicPaint, palette.ink.copy(alpha = 0.68f), palette.ink, r.duration, r.dotted)
+                }
+            }
+            for (r in bassRests) {
+                if (r.isWholeMeasure) {
+                    drawWholeMeasureRest(bassTopY, alpha = 0.85f)
+                } else {
+                    drawInlineRest(bassTopY, staffSpacing, tickToMeasureX(r.startTick), hasBravura, musicPaint, palette.ink.copy(alpha = 0.68f), palette.ink, r.duration, r.dotted)
+                }
+            }
 
             // Collect short-note stem anchors to draw clean angled beams per beat & clef.
             val beamAnchors = mutableListOf<StemAnchor>()
@@ -622,11 +674,7 @@ private fun GrandStaffSystemRow(
 
             for (localIdx in measureSteps.indices) {
                 val step = measureSteps[localIdx]
-                val x = if (measureSteps.size == 1) {
-                    noteAreaStart + innerW / 2f
-                } else {
-                    noteAreaStart + (innerW * localIdx) / measureSteps.size.toFloat() + (innerW / (measureSteps.size * 2f))
-                }
+                val x = stepXs[localIdx]
 
                 val stepPos = stepPositionByTick[step.startTick] ?: -1
                 val isActive = stepPos == activeIdx && !snapshot.isComplete
@@ -801,27 +849,6 @@ private fun GrandStaffSystemRow(
                     )
                 }
 
-                // Inline SMuFL rest glyph if one hand is silent on this step (and not sustaining).
-                val hasTrebleNow = step.notes.any { it.clef == StaffClef.TREBLE }
-                val hasBassNow = step.notes.any { it.clef == StaffClef.BASS }
-                if (!hasTrebleNow || !hasBassNow) {
-                    val sustainingTreble = hasTrebleNow || measureSteps.take(localIdx).any { prev ->
-                        prev.notes.any { it.clef == StaffClef.TREBLE && it.event.endTick > step.startTick }
-                    }
-                    val sustainingBass = hasBassNow || measureSteps.take(localIdx).any { prev ->
-                        prev.notes.any { it.clef == StaffClef.BASS && it.event.endTick > step.startTick }
-                    }
-                    val gapTicks = (measureSteps.getOrNull(localIdx + 1)?.startTick ?: (mStartTick + tpq * mTimeSig.numerator.toLong())) - step.startTick
-                    val restDuration = NoteDurationClassifier.classify(gapTicks.coerceAtLeast(1L), tpq).duration
-                    val restColor = if (isActive) palette.noteExpected.copy(alpha = 0.72f) else palette.ink.copy(alpha = 0.58f)
-                    if (!sustainingTreble && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.TREBLE } }) {
-                        drawInlineRest(trebleTopY, staffSpacing, x, hasBravura, musicPaint, restColor, palette.ink, restDuration)
-                    }
-                    if (!sustainingBass && measureSteps.any { s -> s.notes.any { it.clef == StaffClef.BASS } }) {
-                        drawInlineRest(bassTopY, staffSpacing, x, hasBravura, musicPaint, restColor, palette.ink, restDuration)
-                    }
-                }
-
                 // Wrong pressed keys as red ghost noteheads on the current step column
                 if (isActive && snapshot.wrongPitches.isNotEmpty()) {
                     for (wrongPitch in snapshot.wrongPitches) {
@@ -985,6 +1012,7 @@ private fun DrawScope.drawInlineRest(
     color: Color,
     restoreInk: Color,
     duration: NoteVisualDuration,
+    dotted: Boolean = false,
 ) {
     if (hasBravura) {
         val glyph = when (duration) {
@@ -1007,6 +1035,13 @@ private fun DrawScope.drawInlineRest(
         val restW = staffSpacing * 0.72f
         val restH = staffSpacing * 0.34f
         drawRect(color = color, topLeft = Offset(x - restW / 2f, topY + staffSpacing * 2f - restH), size = Size(restW, restH))
+    }
+    if (dotted) {
+        drawCircle(
+            color = color,
+            radius = (staffSpacing * 0.16f).coerceAtLeast(2.4f),
+            center = Offset(x + staffSpacing * 0.78f, topY + staffSpacing * 1.5f),
+        )
     }
 }
 
