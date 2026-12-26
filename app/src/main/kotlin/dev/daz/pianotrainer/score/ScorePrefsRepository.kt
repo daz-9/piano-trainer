@@ -67,6 +67,18 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putInt("global:min_hit_velocity", minVelocity.coerceIn(1, 64)).apply()
     }
 
+    fun loadLibrarySort(): String = prefs.getString("global:library_sort", "RECENT") ?: "RECENT"
+
+    fun saveLibrarySort(sortName: String) {
+        prefs.edit().putString("global:library_sort", sortName).apply()
+    }
+
+    fun loadLastOpenedAt(scoreId: String): Long = prefs.getLong("opened:$scoreId", 0L)
+
+    fun markScoreOpened(scoreId: String, timestampMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong("opened:$scoreId", timestampMs).apply()
+    }
+
     fun loadThemeMode(): String = prefs.getString("global:theme_mode", "DARK") ?: "DARK"
 
     fun saveThemeMode(modeName: String) {

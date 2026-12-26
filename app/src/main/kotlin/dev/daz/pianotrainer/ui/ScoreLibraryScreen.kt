@@ -55,6 +55,8 @@ import dev.daz.pianotrainer.midi.MidiConnectionManager
 import dev.daz.pianotrainer.score.FolderState
 import dev.daz.pianotrainer.score.FolderTree
 import dev.daz.pianotrainer.score.ScoreFolder
+import androidx.compose.ui.platform.LocalContext
+import dev.daz.pianotrainer.score.ScorePrefsRepository
 import dev.daz.pianotrainer.score.StoredScoreEntry
 
 private sealed interface MoveTarget {
@@ -66,6 +68,13 @@ private sealed interface MoveTarget {
  * Material 3 Expressive (M3E) landscape score library menu with nested folders.
  * Supports creating folders, nesting folders inside folders, and moving scores into/out of folders.
  */
+private enum class ScoreSortOption(val shortLabel: String, val menuLabel: String) {
+    RECENT("Recent", "Recently Practiced"),
+    TITLE("Title", "Title (A–Z)"),
+    BPM("BPM", "BPM (Slow → Fast)"),
+    KEY("Key", "Key Signature"),
+}
+
 @Composable
 fun ScoreLibraryScreen(
     midiManager: MidiConnectionManager,
@@ -86,8 +95,17 @@ fun ScoreLibraryScreen(
     onOpenThemeSheet: () -> Unit = {},
 ) {
     val connectedDevice by midiManager.connectedDevice.collectAsState()
+    val context = LocalContext.current
+    val libraryPrefs = remember(context) { ScorePrefsRepository(context) }
     var filterImportedOnly by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var sortOption by remember {
+        mutableStateOf(
+            runCatching { ScoreSortOption.valueOf(libraryPrefs.loadLibrarySort()) }
+                .getOrDefault(ScoreSortOption.RECENT),
+        )
+    }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var renamingFolder by remember { mutableStateOf<ScoreFolder?>(null) }
@@ -111,12 +129,22 @@ fun ScoreLibraryScreen(
         if (normalizedQuery.isEmpty()) base else base.filter { normalizedQuery in it.name.lowercase() }
     }
 
-    val scoresHere = remember(scores, folderState, currentFolderId, filterImportedOnly, normalizedQuery) {
-        scores.filter { entry ->
+    val scoresHere = remember(scores, folderState, currentFolderId, filterImportedOnly, normalizedQuery, sortOption) {
+        val filtered = scores.filter { entry ->
             val inCurrentFolder = normalizedQuery.isNotEmpty() || FolderTree.folderOfScore(folderState, entry.id) == currentFolderId
             val passesFilter = !filterImportedOnly || !entry.isSample
             val passesQuery = normalizedQuery.isEmpty() || normalizedQuery in entry.title.lowercase()
             inCurrentFolder && passesFilter && passesQuery
+        }
+        when (sortOption) {
+            ScoreSortOption.RECENT -> filtered.sortedWith(
+                compareByDescending<StoredScoreEntry> { it.lastPracticedMs }
+                    .thenBy { it.isSample }
+                    .thenBy { it.title.lowercase() },
+            )
+            ScoreSortOption.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            ScoreSortOption.BPM -> filtered.sortedWith(compareBy<StoredScoreEntry> { it.bpm }.thenBy { it.title.lowercase() })
+            ScoreSortOption.KEY -> filtered.sortedWith(compareBy<StoredScoreEntry> { it.keySig }.thenBy { it.title.lowercase() })
         }
     }
 
@@ -268,6 +296,35 @@ fun ScoreLibraryScreen(
                     )
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
+                }
+
+                Box {
+                    FilterChip(
+                        selected = sortOption != ScoreSortOption.RECENT,
+                        onClick = { sortMenuExpanded = true },
+                        shape = RoundedCornerShape(16.dp),
+                        label = { Text("Sort: ${sortOption.shortLabel} ▾") },
+                    )
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false },
+                    ) {
+                        ScoreSortOption.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (option == sortOption) "✓ ${option.menuLabel}" else option.menuLabel,
+                                        fontWeight = if (option == sortOption) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    sortOption = option
+                                    libraryPrefs.saveLibrarySort(option.name)
+                                    sortMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
                 }
 
                 OutlinedTextField(

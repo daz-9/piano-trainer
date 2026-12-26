@@ -17,6 +17,7 @@ data class StoredScoreEntry(
     val noteCount: Int,
     val durationSec: Int,
     val isSample: Boolean = false,
+    val lastPracticedMs: Long = 0L,
 )
 
 /**
@@ -140,6 +141,7 @@ class ScoreRepository(context: Context) {
             noteCount = parts.sumOf { it.noteCount },
             durationSec = (durationMs / 1000.0).toInt(),
             isSample = isSample,
+            lastPracticedMs = prefs.loadLastOpenedAt(id),
         )
     }
 

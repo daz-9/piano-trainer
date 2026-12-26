@@ -185,7 +185,9 @@ class MainActivity : ComponentActivity() {
                                     runCatching { scoreRepository.loadScore(entry.id) }
                                 }
                                 loaded.onSuccess { score ->
+                                    prefsRepository.markScoreOpened(entry.id)
                                     activeScore = entry.id to score
+                                    scores = withContext(Dispatchers.IO) { scoreRepository.listScores() }
                                 }.onFailure { err ->
                                     importStatus = "Could not open score: ${err.message}"
                                 }
