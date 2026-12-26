@@ -6,6 +6,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import kotlin.math.roundToInt
+import dev.daz.pianotrainer.score.Score
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +104,7 @@ fun ScoreLibraryScreen(
     onDeleteScore: (StoredScoreEntry) -> Unit,
     onOpenMidiSheet: () -> Unit,
     onOpenThemeSheet: () -> Unit = {},
+    onStartDrill: (Score) -> Unit = {},
 ) {
     val connectedDevice by midiManager.connectedDevice.collectAsState()
     val context = LocalContext.current
@@ -108,9 +120,14 @@ fun ScoreLibraryScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     var showCreateFolder by remember { mutableStateOf(false) }
+    var showDrillsDialog by remember { mutableStateOf(false) }
     var renamingFolder by remember { mutableStateOf<ScoreFolder?>(null) }
     var deletingFolder by remember { mutableStateOf<ScoreFolder?>(null) }
     var movingTarget by remember { mutableStateOf<MoveTarget?>(null) }
+    val folderBounds = remember { mutableMapOf<String, Rect>() }
+    var draggingScore by remember { mutableStateOf<StoredScoreEntry?>(null) }
+    var dragPointerRoot by remember { mutableStateOf(Offset.Zero) }
+    var hoveredFolderId by remember { mutableStateOf<String?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -191,6 +208,14 @@ fun ScoreLibraryScreen(
                     )
 
                     SettingsGearButton(onClick = onOpenThemeSheet)
+
+                    OutlinedButton(
+                        onClick = { showDrillsDialog = true },
+                        shape = RoundedCornerShape(22.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Text("Drills")
+                    }
 
                     OutlinedButton(
                         onClick = { showCreateFolder = true },
@@ -363,6 +388,8 @@ fun ScoreLibraryScreen(
                             folder = folder,
                             subfolderCount = FolderTree.directSubfolderCount(folderState, folder.id),
                             scoreCount = FolderTree.directScoreCount(folderState, folder.id, existingScoreIds),
+                            isDropTarget = hoveredFolderId == folder.id,
+                            onBoundsChanged = { rect -> folderBounds[folder.id] = rect },
                             onOpen = { onNavigateFolder(folder.id) },
                             onRename = { renamingFolder = folder },
                             onMove = { movingTarget = MoveTarget.FolderItem(folder) },
@@ -370,17 +397,82 @@ fun ScoreLibraryScreen(
                         )
                     }
                     items(scoresHere, key = { "score:${it.id}" }) { entry ->
+                        var cardRootOrigin by remember { mutableStateOf(Offset.Zero) }
                         ScoreCard(
                             entry = entry,
                             canMoveToParent = currentFolderId != null,
+                            isDragging = draggingScore?.id == entry.id,
                             onOpen = { onOpenScore(entry) },
                             onMoveToFolder = { movingTarget = MoveTarget.ScoreItem(entry) },
                             onMoveToParent = { onMoveScore(entry.id, currentFolder?.parentId) },
                             onDelete = { onDeleteScore(entry) },
+                            dragModifier = Modifier
+                                .onGloballyPositioned { coords -> cardRootOrigin = coords.positionInRoot() }
+                                .pointerInput(entry.id, childFolders) {
+                                    if (childFolders.isEmpty()) return@pointerInput
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { startOffset ->
+                                            draggingScore = entry
+                                            dragPointerRoot = cardRootOrigin + startOffset
+                                            hoveredFolderId = folderBounds.entries.firstOrNull { (_, r) -> r.contains(dragPointerRoot) }?.key
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            dragPointerRoot = cardRootOrigin + change.position
+                                            hoveredFolderId = folderBounds.entries.firstOrNull { (_, r) -> r.contains(dragPointerRoot) }?.key
+                                        },
+                                        onDragEnd = {
+                                            val target = hoveredFolderId
+                                            if (target != null) {
+                                                onMoveScore(entry.id, target)
+                                            }
+                                            draggingScore = null
+                                            hoveredFolderId = null
+                                        },
+                                        onDragCancel = {
+                                            draggingScore = null
+                                            hoveredFolderId = null
+                                        },
+                                    )
+                                },
                         )
                     }
                 }
             }
+        }
+    }
+
+    if (showDrillsDialog) {
+        DrillsDialog(
+            onStartDrill = { drillScore ->
+                showDrillsDialog = false
+                onStartDrill(drillScore)
+            },
+            onDismiss = { showDrillsDialog = false },
+        )
+    }
+
+    draggingScore?.let { dragged ->
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (dragPointerRoot.x - 110f).roundToInt(),
+                        (dragPointerRoot.y - 34f).roundToInt(),
+                    )
+                }
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = dragged.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 
@@ -479,6 +571,8 @@ private fun FolderCard(
     folder: ScoreFolder,
     subfolderCount: Int,
     scoreCount: Int,
+    isDropTarget: Boolean = false,
+    onBoundsChanged: (Rect) -> Unit = {},
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
@@ -494,9 +588,18 @@ private fun FolderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
             .clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))
+            .background(
+                if (isDropTarget) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant,
+            )
+            .border(
+                width = if (isDropTarget) 2.5.dp else 1.dp,
+                color = if (isDropTarget) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(28.dp),
+            )
             .clickable(onClick = onOpen)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -573,16 +676,19 @@ private fun FolderCard(
 private fun ScoreCard(
     entry: StoredScoreEntry,
     canMoveToParent: Boolean,
+    isDragging: Boolean = false,
     onOpen: () -> Unit,
     onMoveToFolder: () -> Unit,
     onMoveToParent: () -> Unit,
     onDelete: () -> Unit,
+    dragModifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier
+        modifier = dragModifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = if (isDragging) 0.45f else 1f }
             .clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))

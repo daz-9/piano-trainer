@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.daz.pianotrainer.audio.PianoVoice
 import dev.daz.pianotrainer.midi.MidiConstants
+import dev.daz.pianotrainer.score.ChordDetector
 import dev.daz.pianotrainer.score.DurationSummary
 import dev.daz.pianotrainer.score.NoteEvent
 import dev.daz.pianotrainer.score.PracticeHandFilter
@@ -317,6 +318,7 @@ internal fun PracticeTempoBar(
 @Composable
 internal fun PracticeBottomReadout(
     snapshot: PracticeSnapshot,
+    activePitches: Set<Int> = emptySet(),
     sustainPedal: Int,
 ) {
     Row(
@@ -336,7 +338,8 @@ internal fun PracticeBottomReadout(
         } else {
             "   ·   Wrong: " + snapshot.wrongPitches.sorted().joinToString(" ") { MidiConstants.noteName(it) }
         }
-        Row(modifier = Modifier.weight(1f)) {
+        val heldLabel = if (activePitches.size >= 2) ChordDetector.detect(activePitches) else null
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = expectedText,
                 style = MaterialTheme.typography.bodyMedium,
@@ -349,6 +352,14 @@ internal fun PracticeBottomReadout(
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
                     color = Color(0xFFE86C6C),
+                )
+            }
+            if (heldLabel != null) {
+                Text(
+                    text = "   ·   Held: $heldLabel",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFF9BE7B7),
                 )
             }
         }

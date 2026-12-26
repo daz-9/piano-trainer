@@ -206,6 +206,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenMidiSheet = { showMidiSheet = true },
                         onOpenThemeSheet = { showThemeSheet = true },
+                        onStartDrill = { drillScore ->
+                            activeScore = "__drill_${drillScore.title.hashCode()}__" to drillScore
+                        },
                     )
                 } else {
                     val (scoreId, scoreObj) = current

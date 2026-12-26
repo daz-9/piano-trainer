@@ -542,6 +542,7 @@ fun PracticeScreen(
             if (!simpleMode) {
                 PracticeBottomReadout(
                     snapshot = snapshot,
+                    activePitches = activeNotes.keys,
                     sustainPedal = sustainPedal,
                 )
 

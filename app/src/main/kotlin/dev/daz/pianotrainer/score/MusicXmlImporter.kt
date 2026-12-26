@@ -28,6 +28,10 @@ object MusicXmlImporter {
         val staccato: Boolean = false,
         val accent: Boolean = false,
         val fermata: Boolean = false,
+        val voice: Int = 1,
+        val isGrace: Boolean = false,
+        val trill: Boolean = false,
+        val mordent: Boolean = false,
     )
 
     fun import(
@@ -249,22 +253,24 @@ object MusicXmlImporter {
                             if (cursorTick > measureMaxTick) measureMaxTick = cursorTick
                             if (cursorTick > maxTick) maxTick = cursorTick
 
-                            if (!isRest && !isGrace && durTicks > 0L) {
+                            if (!isRest && (durTicks > 0L || isGrace)) {
                                 val pitchEl = childElements(child, "pitch").firstOrNull()
                                 val midiPitch = pitchEl?.let { computeMidiPitch(it) }
                                 if (midiPitch != null) {
                                     val staffNum = textOfFirst(child, "staff")?.toIntOrNull()
                                         ?: (if (parts.size > 1) partIdx + 1 else if (midiPitch < 60) 2 else 1)
+                                    val voiceNum = textOfFirst(child, "voice")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
                                     val fingering = extractFingering(child)
                                     val tieStart = childElements(child, "tie").any { it.getAttribute("type") == "start" }
                                     val tieStop = childElements(child, "tie").any { it.getAttribute("type") == "stop" }
                                     val (slurStart, slurEnd) = extractSlurFlags(child)
                                     val (staccato, accent, fermata) = extractArticulations(child)
+                                    val (trill, mordent) = extractOrnaments(child)
                                     notesByStaff.getOrPut(staffNum) { mutableListOf() }.add(
                                         RawNote(
                                             pitch = midiPitch,
                                             startTick = startTick,
-                                            durationTicks = durTicks,
+                                            durationTicks = if (isGrace) (TARGET_TPQ / 8L) else durTicks,
                                             staff = staffNum,
                                             fingering = fingering,
                                             tieStart = tieStart,
@@ -274,6 +280,10 @@ object MusicXmlImporter {
                                             staccato = staccato,
                                             accent = accent,
                                             fermata = fermata,
+                                            voice = voiceNum,
+                                            isGrace = isGrace,
+                                            trill = trill,
+                                            mordent = mordent,
                                         ),
                                     )
                                 }
@@ -335,6 +345,10 @@ object MusicXmlImporter {
                     staccato = rn.staccato,
                     accent = rn.accent,
                     fermata = rn.fermata,
+                    voice = rn.voice,
+                    isGrace = rn.isGrace,
+                    trill = rn.trill,
+                    mordent = rn.mordent,
                 )
             }
             val hand = if (staffNum >= 2) HandAssignment.LEFT else HandAssignment.RIGHT
@@ -435,6 +449,20 @@ object MusicXmlImporter {
             }
         }
         return Triple(staccato, accent, fermata)
+    }
+
+    private fun extractOrnaments(noteEl: Element): Pair<Boolean, Boolean> {
+        var trill = false
+        var mordent = false
+        for (notationsEl in childElements(noteEl, "notations")) {
+            for (ornEl in childElements(notationsEl, "ornaments")) {
+                if (childElements(ornEl, "trill-mark").isNotEmpty()) trill = true
+                if (childElements(ornEl, "mordent").isNotEmpty() || childElements(ornEl, "inverted-mordent").isNotEmpty()) {
+                    mordent = true
+                }
+            }
+        }
+        return trill to mordent
     }
 
     private fun childElements(parent: Element, tagName: String? = null): List<Element> {

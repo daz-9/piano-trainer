@@ -227,4 +227,41 @@ class MusicXmlImporterTest {
         assertEquals(true, score.repeatInfos[1].repeatEnd)
         assertEquals("2.", score.repeatInfos[2].voltaLabel)
     }
+
+    @Test
+    fun parsesVoicesGraceNotesAndOrnaments() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <note>
+                    <grace/>
+                    <pitch><step>F</step><octave>5</octave></pitch>
+                    <voice>1</voice><staff>1</staff>
+                  </note>
+                  <note>
+                    <pitch><step>E</step><octave>5</octave></pitch>
+                    <duration>2</duration><voice>1</voice><staff>1</staff>
+                    <notations><ornaments><trill-mark/></ornaments></notations>
+                  </note>
+                  <backup><duration>2</duration></backup>
+                  <note>
+                    <pitch><step>C</step><octave>4</octave></pitch>
+                    <duration>2</duration><voice>2</voice><staff>1</staff>
+                    <notations><ornaments><mordent/></ornaments></notations>
+                  </note>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+        val score = MusicXmlImporter.import(xml.toByteArray(Charsets.UTF_8), isCompressedMxl = false)
+        val notes = score.parts[0].notes
+        assertEquals(3, notes.size)
+        assertEquals(true, notes.any { it.isGrace && it.pitch == 77 })
+        assertEquals(true, notes.any { it.trill && it.voice == 1 })
+        assertEquals(true, notes.any { it.mordent && it.voice == 2 })
+    }
 }

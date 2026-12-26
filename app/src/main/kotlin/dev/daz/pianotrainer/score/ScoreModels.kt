@@ -30,6 +30,10 @@ data class NoteEvent(
     val staccato: Boolean = false,
     val accent: Boolean = false,
     val fermata: Boolean = false,
+    val voice: Int = 1,
+    val isGrace: Boolean = false,
+    val trill: Boolean = false,
+    val mordent: Boolean = false,
 ) {
     val endTick: Long get() = startTick + durationTicks
     val endMs: Double get() = startMs + durationMs

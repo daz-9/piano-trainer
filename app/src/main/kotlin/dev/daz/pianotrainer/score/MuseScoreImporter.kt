@@ -28,6 +28,10 @@ object MuseScoreImporter {
         val staccato: Boolean = false,
         val accent: Boolean = false,
         val fermata: Boolean = false,
+        val voice: Int = 1,
+        val isGrace: Boolean = false,
+        val trill: Boolean = false,
+        val mordent: Boolean = false,
     )
 
     fun import(
@@ -141,7 +145,8 @@ object MuseScoreImporter {
                     currentTimeSig.denominator.coerceAtLeast(1).toLong()).coerceAtLeast(1L)
                 val expectedMeasureLen = explicitMeasureLen ?: nominalMeasureLen
 
-                voices.forEach { voiceEl ->
+                voices.forEachIndexed { voiceIdx, voiceEl ->
+                    val voiceNum = voiceIdx + 1
                     var cursorTick = measureStartTick
                     var tupletNum = 1
                     var tupletDen = 1
@@ -279,7 +284,6 @@ object MuseScoreImporter {
                                 val isGrace = childElements(child).any {
                                     it.tagName.startsWith("appoggiatura") || it.tagName.startsWith("acciaccatura") || it.tagName.startsWith("grace")
                                 }
-                                if (isGrace) continue
 
                                 val durType = textOfFirst(child, "durationType")
                                 val dots = textOfFirst(child, "dots")?.toIntOrNull() ?: 0
@@ -289,12 +293,21 @@ object MuseScoreImporter {
                                 var chordStaccato = false
                                 var chordAccent = false
                                 var chordFermata = pendingFermata
+                                var chordTrill = false
+                                var chordMordent = false
                                 pendingFermata = false
                                 for (artEl in childElements(child, "Articulation")) {
                                     val sub = textOfFirst(artEl, "subtype")?.lowercase().orEmpty()
                                     if ("staccato" in sub) chordStaccato = true
                                     if ("accent" in sub || "marcato" in sub) chordAccent = true
                                     if ("fermata" in sub) chordFermata = true
+                                    if ("trill" in sub) chordTrill = true
+                                    if ("mordent" in sub || "prall" in sub) chordMordent = true
+                                }
+                                for (ornEl in childElements(child, "Ornament")) {
+                                    val sub = textOfFirst(ornEl, "subtype")?.lowercase().orEmpty()
+                                    if ("trill" in sub) chordTrill = true
+                                    if ("mordent" in sub || "prall" in sub) chordMordent = true
                                 }
 
                                 val chordNotes = childElements(child, "Note")
@@ -317,7 +330,7 @@ object MuseScoreImporter {
                                         RawNote(
                                             pitch = pitch,
                                             startTick = cursorTick,
-                                            durationTicks = durTicks,
+                                            durationTicks = if (isGrace) (TARGET_TPQ / 8L) else durTicks,
                                             staffNum = staffNum,
                                             fingering = fingering,
                                             tieStart = tieStart,
@@ -327,11 +340,15 @@ object MuseScoreImporter {
                                             staccato = chordStaccato,
                                             accent = chordAccent,
                                             fermata = chordFermata,
+                                            voice = voiceNum,
+                                            isGrace = isGrace,
+                                            trill = chordTrill,
+                                            mordent = chordMordent,
                                         ),
                                     )
                                 }
                                 if (slurConsumed) pendingSlurStart = false
-                                cursorTick += durTicks
+                                if (!isGrace) cursorTick += durTicks
                             }
                         }
                         if (cursorTick > measureMaxEnd) measureMaxEnd = cursorTick
@@ -398,6 +415,10 @@ object MuseScoreImporter {
                     staccato = rn.staccato,
                     accent = rn.accent,
                     fermata = rn.fermata,
+                    voice = rn.voice,
+                    isGrace = rn.isGrace,
+                    trill = rn.trill,
+                    mordent = rn.mordent,
                 )
             }
             val hand = if (staffNum >= 2) HandAssignment.LEFT else HandAssignment.RIGHT

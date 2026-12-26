@@ -82,7 +82,7 @@ class PracticeEngine(
                 PracticeHandFilter.BOTH -> step.notes
                 PracticeHandFilter.RIGHT -> step.notes.filter { it.hand == HandAssignment.RIGHT }
                 PracticeHandFilter.LEFT -> step.notes.filter { it.hand == HandAssignment.LEFT }
-            }
+            }.filterNot { it.event.isGrace }
             if (notes.isEmpty()) null else step.copy(notes = notes)
         }
         val startM = loopStartMeasure
@@ -105,7 +105,7 @@ class PracticeEngine(
             PracticeHandFilter.BOTH -> step.notes
             PracticeHandFilter.RIGHT -> step.notes.filter { it.hand == HandAssignment.RIGHT }
             PracticeHandFilter.LEFT -> step.notes.filter { it.hand == HandAssignment.LEFT }
-        }
+        }.filterNot { it.event.isGrace }
         if (notes.isEmpty()) null else step.copy(notes = notes)
     }
 

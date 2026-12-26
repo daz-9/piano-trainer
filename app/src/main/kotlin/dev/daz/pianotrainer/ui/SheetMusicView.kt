@@ -130,6 +130,8 @@ private object Smufl {
     const val ACCENT_BELOW = "\uE4A1"
     const val FERMATA_ABOVE = "\uE4C0"
     const val FERMATA_BELOW = "\uE4C1"
+    const val ORNAMENT_TRILL = "\uE566"
+    const val ORNAMENT_MORDENT = "\uE56C"
 }
 
 private data class NoteHitTarget(
@@ -801,9 +803,12 @@ private fun GrandStaffSystemRow(
                 // Precompute per-clef stem direction and second-interval chord notehead offsets.
                 val stemUpByClef = HashMap<StaffClef, Boolean>()
                 val noteOffsetsByClef = HashMap<StaffClef, Map<Int, Float>>()
+                val hasMultiVoiceByClef = HashMap<StaffClef, Boolean>()
                 for (clef in listOf(StaffClef.TREBLE, StaffClef.BASS)) {
                     val clefNotes = step.notes.filter { it.clef == clef }
                     if (clefNotes.isEmpty()) continue
+                    val distinctVoices = clefNotes.map { it.event.voice }.distinct()
+                    hasMultiVoiceByClef[clef] = distinctVoices.size >= 2
                     val shift = if (clef == StaffClef.TREBLE) trebleShift else bassShift
                     val midLine = if (clef == StaffClef.TREBLE) {
                         NotationMapper.TREBLE_BOTTOM_LINE + 4
@@ -815,6 +820,29 @@ private fun GrandStaffSystemRow(
                     val clefStemUp = avgDist < 0.0
                     stemUpByClef[clef] = clefStemUp
                     noteOffsetsByClef[clef] = NotationMapper.computeChordNoteheadOffsets(diatonics, clefStemUp)
+                }
+
+                // Draw cue-sized slashed grace notes belonging to this step tick (from prepared.steps).
+                val graceNotesHere = prepared.steps
+                    .firstOrNull { it.startTick == step.startTick }
+                    ?.notes
+                    ?.filter { it.event.isGrace }
+                    .orEmpty()
+                if (graceNotesHere.isNotEmpty()) {
+                    graceNotesHere.forEachIndexed { gIdx, gn ->
+                        val gShift = if (gn.clef == StaffClef.TREBLE) trebleShift else bassShift
+                        val gDiat = gn.spelled.diatonicIndex + gShift
+                        val gy = yForDiatonic(gDiat, gn.clef)
+                        val gx = x - staffSpacing * (1.85f + (graceNotesHere.lastIndex - gIdx) * 1.15f)
+                        val gRx = noteRx * 0.62f
+                        val gRy = noteRy * 0.62f
+                        drawNotehead(Offset(gx, gy), gRx, gRy, palette.ink.copy(alpha = 0.85f), palette.background, hollow = false, tilted = true)
+                        val gStemX = gx + gRx - 0.8f
+                        val gStemTop = gy - stemHeight * 0.62f
+                        drawLine(palette.ink.copy(alpha = 0.85f), Offset(gStemX, gy), Offset(gStemX, gStemTop), strokeWidth = 1.6f)
+                        // Diagonal acciaccatura slash
+                        drawLine(palette.ink.copy(alpha = 0.85f), Offset(gStemX - gRx * 0.9f, gStemTop + staffSpacing * 0.95f), Offset(gStemX + gRx * 1.1f, gStemTop + staffSpacing * 0.25f), strokeWidth = 1.5f)
+                    }
                 }
 
                 for (note in step.notes) {
@@ -878,7 +906,11 @@ private fun GrandStaffSystemRow(
                         )
                     }
 
-                    val stemUp = stemUpByClef[note.clef] ?: (drawDiatonic < (if (note.clef == StaffClef.TREBLE) NotationMapper.TREBLE_BOTTOM_LINE + 4 else NotationMapper.BASS_BOTTOM_LINE + 4))
+                    val stemUp = if (hasMultiVoiceByClef[note.clef] == true) {
+                        note.event.voice == 1
+                    } else {
+                        stemUpByClef[note.clef] ?: (drawDiatonic < (if (note.clef == StaffClef.TREBLE) NotationMapper.TREBLE_BOTTOM_LINE + 4 else NotationMapper.BASS_BOTTOM_LINE + 4))
+                    }
 
                     if (note.event.tieStart || note.event.slurStart || note.event.slurEnd) {
                         systemCurves.add(
@@ -927,7 +959,9 @@ private fun GrandStaffSystemRow(
                     val hasStacc = clefNotes.any { it.event.staccato }
                     val hasAccent = clefNotes.any { it.event.accent }
                     val hasFermata = clefNotes.any { it.event.fermata }
-                    if (!hasStacc && !hasAccent && !hasFermata) continue
+                    val hasTrill = clefNotes.any { it.event.trill }
+                    val hasMordent = clefNotes.any { it.event.mordent }
+                    if (!hasStacc && !hasAccent && !hasFermata && !hasTrill && !hasMordent) continue
 
                     val shift = if (clef == StaffClef.TREBLE) trebleShift else bassShift
                     val ys = clefNotes.map { yForDiatonic(it.spelled.diatonicIndex + shift, clef) }
@@ -973,6 +1007,20 @@ private fun GrandStaffSystemRow(
                             musicPaint.color = palette.ink.toArgb()
                         } else {
                             drawCircle(artColor, radius = 2.5f, center = Offset(x, fermataY))
+                        }
+                    }
+                    if (hasTrill || hasMordent) {
+                        val staffTop = if (clef == StaffClef.TREBLE) trebleTopY else bassTopY
+                        val ornY = minOf(staffTop - staffSpacing * 1.0f, ys.min() - staffSpacing * 1.6f)
+                        val glyph = if (hasTrill) Smufl.ORNAMENT_TRILL else Smufl.ORNAMENT_MORDENT
+                        if (hasBravura) {
+                            musicPaint.textSize = staffSpacing * 3.4f
+                            musicPaint.color = artColor.toArgb()
+                            drawContext.canvas.nativeCanvas.drawText(glyph, x, ornY, musicPaint)
+                            musicPaint.color = palette.ink.toArgb()
+                        } else {
+                            labelPaint.textSize = (staffSpacing * 1.15f).coerceIn(14f, 20f)
+                            drawContext.canvas.nativeCanvas.drawText(if (hasTrill) "tr" else "~", x, ornY, labelPaint)
                         }
                     }
                 }
