@@ -166,6 +166,7 @@ fun PracticeScreen(
     var handFilter by remember(engine) { mutableStateOf(PracticeHandFilter.BOTH) }
     var isSelectingLoop by remember(engine) { mutableStateOf(false) }
     var pendingLoopRange by remember(engine) { mutableStateOf<IntRange?>(null) }
+    var showQuickSettings by remember { mutableStateOf(false) }
 
     val activeLoopRange: IntRange? = run {
         val s = snapshot.loopStartMeasure
@@ -315,9 +316,10 @@ fun PracticeScreen(
         }
     }
 
-    // Close sub-modes (Tools / Tracks / Insights / Recordings sheet / bar loop selection) on back before exiting PracticeScreen.
-    BackHandler(enabled = showToolsSheet || showTracksSheet || showInsightsSheet || showRecordingsSheet || isSelectingLoop) {
+    // Close sub-modes (Quick Settings / Tools / Tracks / Insights / Recordings sheet / bar loop selection) on back before exiting PracticeScreen.
+    BackHandler(enabled = showQuickSettings || showToolsSheet || showTracksSheet || showInsightsSheet || showRecordingsSheet || isSelectingLoop) {
         when {
+            showQuickSettings -> showQuickSettings = false
             showToolsSheet -> showToolsSheet = false
             showTracksSheet -> showTracksSheet = false
             showInsightsSheet -> showInsightsSheet = false
@@ -486,6 +488,9 @@ fun PracticeScreen(
                 activeLoopRange = activeLoopRange,
                 onMeasureTapped = ::handleMeasureTap,
                 onNoteLongPressed = { noteEvent -> editingFingeringNote = noteEvent },
+                onDoubleTap = {
+                    if (!isSelectingLoop) showQuickSettings = true
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -519,6 +524,57 @@ fun PracticeScreen(
                 )
             }
         }
+    }
+
+    if (showQuickSettings) {
+        QuickPracticeSettingsDialog(
+            handFilter = handFilter,
+            tempoMode = tempoMode,
+            isTempoPlaying = isTempoPlaying,
+            simpleMode = simpleMode,
+            darkSheetMusic = darkSheetMusic,
+            autoFingering = autoFingering,
+            hasActiveLoop = activeLoopRange != null,
+            onHandFilterChange = { option ->
+                handFilter = option
+                engine.setHandFilter(option)
+                val loop = activeLoopRange
+                if (loop != null) {
+                    engine.setMeasureLoop(loop.first, loop.last)
+                }
+                snapshot = engine.snapshot()
+            },
+            onToggleTempoMode = {
+                tempoMode = !tempoMode
+                if (!tempoMode) isTempoPlaying = false
+            },
+            onTogglePlay = {
+                if (isTempoPlaying) {
+                    isTempoPlaying = false
+                } else {
+                    tempoMode = true
+                    synthAudioEnabled = true
+                    isTempoPlaying = true
+                }
+            },
+            onToggleSimpleMode = {
+                val next = !simpleMode
+                simpleMode = next
+                globalPrefs.saveSimpleMode(next)
+            },
+            onToggleDarkSheetMusic = onToggleDarkSheetMusic,
+            onToggleAutoFingering = { autoFingering = !autoFingering },
+            onStartLoopSelection = {
+                pendingLoopRange = activeLoopRange ?: (snapshot.currentMeasure..snapshot.currentMeasure)
+                isSelectingLoop = true
+            },
+            onResetToBeginning = {
+                engine.reset()
+                snapshot = engine.snapshot()
+            },
+            onOpenFullTools = { showToolsSheet = true },
+            onDismiss = { showQuickSettings = false },
+        )
     }
 
     if (showToolsSheet) {

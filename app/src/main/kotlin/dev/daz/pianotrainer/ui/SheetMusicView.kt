@@ -172,6 +172,7 @@ fun SheetMusicView(
     activeLoopRange: IntRange? = null,
     onMeasureTapped: ((Int) -> Unit)? = null,
     onNoteLongPressed: ((dev.daz.pianotrainer.score.NoteEvent) -> Unit)? = null,
+    onDoubleTap: (() -> Unit)? = null,
 ) {
     val palette = if (darkSheet) DarkSheetPalette else LightSheetPalette
     if (steps.isEmpty()) {
@@ -292,6 +293,7 @@ fun SheetMusicView(
                 activeLoopRange = activeLoopRange,
                 onMeasureTapped = onMeasureTapped,
                 onNoteLongPressed = onNoteLongPressed,
+                onDoubleTap = onDoubleTap,
                 labelPaint = labelPaint,
                 timeSigPaint = timeSigPaint,
                 musicPaint = musicPaint,
@@ -322,6 +324,7 @@ private fun GrandStaffSystemRow(
     activeLoopRange: IntRange?,
     onMeasureTapped: ((Int) -> Unit)?,
     onNoteLongPressed: ((dev.daz.pianotrainer.score.NoteEvent) -> Unit)?,
+    onDoubleTap: (() -> Unit)?,
     labelPaint: Paint,
     timeSigPaint: Paint,
     musicPaint: Paint,
@@ -349,6 +352,7 @@ private fun GrandStaffSystemRow(
     val noteHitTargets = remember { mutableListOf<NoteHitTarget>() }
     val currentOnMeasureTapped by rememberUpdatedState(onMeasureTapped)
     val currentOnNoteLongPressed by rememberUpdatedState(onNoteLongPressed)
+    val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
 
     Canvas(
         modifier = Modifier
@@ -360,6 +364,9 @@ private fun GrandStaffSystemRow(
                     onTap = { offset ->
                         val hit = measureHitBoxes.firstOrNull { (_, rect) -> rect.contains(offset) }
                         if (hit != null) currentOnMeasureTapped?.invoke(hit.first)
+                    },
+                    onDoubleTap = {
+                        currentOnDoubleTap?.invoke()
                     },
                     onLongPress = { offset ->
                         val cb = currentOnNoteLongPressed ?: return@detectTapGestures

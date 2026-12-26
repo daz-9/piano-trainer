@@ -468,3 +468,137 @@ internal fun RenameScoreDialog(
         },
     )
 }
+
+@Composable
+internal fun QuickPracticeSettingsDialog(
+    handFilter: PracticeHandFilter,
+    tempoMode: Boolean,
+    isTempoPlaying: Boolean,
+    simpleMode: Boolean,
+    darkSheetMusic: Boolean,
+    autoFingering: Boolean,
+    hasActiveLoop: Boolean,
+    onHandFilterChange: (PracticeHandFilter) -> Unit,
+    onToggleTempoMode: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onToggleSimpleMode: () -> Unit,
+    onToggleDarkSheetMusic: () -> Unit,
+    onToggleAutoFingering: () -> Unit,
+    onStartLoopSelection: () -> Unit,
+    onResetToBeginning: () -> Unit,
+    onOpenFullTools: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = {
+            Text(
+                text = "Quick Settings",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Hands",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = handFilter == PracticeHandFilter.BOTH,
+                            onClick = { onHandFilterChange(PracticeHandFilter.BOTH) },
+                            label = { Text("Both") },
+                        )
+                        FilterChip(
+                            selected = handFilter == PracticeHandFilter.RIGHT,
+                            onClick = { onHandFilterChange(PracticeHandFilter.RIGHT) },
+                            label = { Text("Right") },
+                        )
+                        FilterChip(
+                            selected = handFilter == PracticeHandFilter.LEFT,
+                            onClick = { onHandFilterChange(PracticeHandFilter.LEFT) },
+                            label = { Text("Left") },
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Pacing & Display",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = tempoMode,
+                            onClick = onToggleTempoMode,
+                            label = { Text("Tempo") },
+                        )
+                        FilterChip(
+                            selected = isTempoPlaying,
+                            onClick = onTogglePlay,
+                            label = { Text(if (isTempoPlaying) "■ Stop" else "▶ Play") },
+                        )
+                        FilterChip(
+                            selected = simpleMode,
+                            onClick = onToggleSimpleMode,
+                            label = { Text("Simple") },
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = darkSheetMusic,
+                            onClick = onToggleDarkSheetMusic,
+                            label = { Text("Dark Sheet") },
+                        )
+                        FilterChip(
+                            selected = autoFingering,
+                            onClick = onToggleAutoFingering,
+                            label = { Text("Auto-Fingering") },
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onStartLoopSelection()
+                        },
+                    ) {
+                        Text(if (hasActiveLoop) "Edit Loop" else "Repeat Bars")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onResetToBeginning()
+                            onDismiss()
+                        },
+                    ) {
+                        Text("Reset")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onOpenFullTools()
+                },
+            ) {
+                Text("All Tools…")
+            }
+        },
+    )
+}
