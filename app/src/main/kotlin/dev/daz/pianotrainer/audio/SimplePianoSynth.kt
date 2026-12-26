@@ -5,6 +5,8 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
@@ -12,7 +14,7 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Selectable synthesis timbre for the built-in offline piano player.
+ * Selectable synthesis timbre for the built-in offline additive piano engine.
  */
 enum class PianoVoice {
     FELT,
@@ -20,27 +22,40 @@ enum class PianoVoice {
 }
 
 /**
- * Pure-Kotlin polyphonic piano synthesis core (no Android dependencies),
- * decoupled from AudioTrack so it can be unit-tested directly on the JVM.
+ * Pure-Kotlin polyphonic additive piano synthesis engine (no Android dependencies),
+ * implementing [PianoSynthEngine] so it can be swapped with future engines (e.g. pfsynth, mda Piano).
  *
  * Models acoustic piano timbre via:
  *  - Stiff-string inharmonicity: f_k = k * f_0 * sqrt(1 + B * k^2)
- *  - Per-partial exponential decay (upper partials fade progressively faster than the fundamental)
+ *  - Pitch-scaled partial counts (richer bass/mid, Nyquist-capped treble) + strike-position shaping
+ *  - Per-partial exponential decay (upper partials fade faster than the fundamental)
  *  - Continuous unison string detuning (separate phase accumulator — no wrap buzz)
  *  - Velocity-mapped spectral brightness + filtered wooden hammer-strike transient
+ *  - Constant-power stereo panning across the keyboard (bass left -> treble right)
+ *  - Sustain pedal (CC 64) deferral
  */
 class PianoSynthCore(
-    val sampleRate: Int = 44100,
+    override val sampleRate: Int = 44100,
     val maxVoices: Int = 24,
     voice: PianoVoice = PianoVoice.GRAND,
-) {
+) : PianoSynthEngine {
+    override val id: String
+        get() = if (voice == PianoVoice.GRAND) "additive_grand" else "additive_felt"
+
+    override val displayName: String
+        get() = if (voice == PianoVoice.GRAND) "Grand" else "Felt"
+
     @Volatile
     var voice: PianoVoice = voice
+
+    @Volatile
+    private var sustainDown: Boolean = false
 
     private class Voice(
         val pitch: Int,
         val velocityGain: Double,
-        val isGrand: Boolean,
+        val panL: Double,
+        val panR: Double,
         val partialCount: Int,
         val phases: DoubleArray,
         val phaseIncs: DoubleArray,
@@ -55,6 +70,7 @@ class PianoSynthCore(
         var hammerLpState: Double = 0.0,
         var noiseSeed: Int,
         var ageSamples: Long = 0L,
+        var keyHeld: Boolean = true,
         var releasing: Boolean = false,
         var releaseSamples: Long = 0L,
         var releaseStartEnv: Double = 1.0,
@@ -62,11 +78,12 @@ class PianoSynthCore(
 
     private val lock = Any()
     private val voices = ArrayList<Voice>(maxVoices)
-    private var bodyLpState: Double = 0.0
+    private var bodyLpL: Double = 0.0
+    private var bodyLpR: Double = 0.0
 
     fun activeVoiceCount(): Int = synchronized(lock) { voices.size }
 
-    fun noteOn(pitch: Int, velocity: Int = 88) {
+    override fun noteOn(pitch: Int, velocity: Int) {
         val clampedPitch = pitch.coerceIn(21, 108)
         val clampedVel = velocity.coerceIn(1, 127)
         val velRatio = clampedVel / 127.0
@@ -76,25 +93,18 @@ class PianoSynthCore(
         val isGrand = voice == PianoVoice.GRAND
 
         // Natural piano decay: bass strings ring long, treble strings decay quickly.
-        val baseDecay = if (isGrand) 4.2 else 3.1
-        val decaySeconds = (baseDecay * (0.52).pow((clampedPitch - 21) / 48.0)).coerceIn(0.45, 5.0)
+        val baseDecay = if (isGrand) 4.4 else 3.2
+        val decaySeconds = (baseDecay * (0.52).pow((clampedPitch - 21) / 48.0)).coerceIn(0.45, 5.2)
         val baseDecayRate = 4.6 / (decaySeconds * sampleRate)
 
         // Piano string stiffness (inharmonicity coefficient B increases with pitch).
         val pitchFrac = (clampedPitch - 21) / 87.0
         val inharmonicityB = (0.00012 + 0.00048 * pitchFrac * pitchFrac) * (if (isGrand) 1.0 else 0.7)
 
-        val partialCount = if (isGrand) 7 else 5
-        val baseWeights = if (isGrand) {
-            doubleArrayOf(1.00, 0.52, 0.32, 0.20, 0.12, 0.075, 0.045)
-        } else {
-            doubleArrayOf(1.00, 0.34, 0.15, 0.065, 0.028)
-        }
-        val decaySpeedMultipliers = if (isGrand) {
-            doubleArrayOf(1.00, 1.38, 1.95, 2.75, 3.80, 5.10, 6.80)
-        } else {
-            doubleArrayOf(1.00, 1.65, 2.50, 3.60, 5.00)
-        }
+        // Pitch-scaled partial count: richer in bass/mid, leaner in high treble.
+        val maxPartials = if (isGrand) 14 else 9
+        val partialCount = (maxPartials - (pitchFrac * (if (isGrand) 8.0 else 4.0)).toInt())
+            .coerceIn(if (isGrand) 6 else 5, maxPartials)
 
         val phases = DoubleArray(partialCount)
         val phaseIncs = DoubleArray(partialCount)
@@ -102,22 +112,34 @@ class PianoSynthCore(
         val partialEnvs = DoubleArray(partialCount) { 1.0 }
         val partialDecayMults = DoubleArray(partialCount)
         val nyquistLimit = sampleRate * 0.44
+        val strikePos = if (isGrand) 0.132 else 0.145 // ~1/7.5 of string length
 
         for (k in 0 until partialCount) {
             val harmonic = k + 1
             val stretchedHz = harmonic * freqHz * sqrt(1.0 + inharmonicityB * harmonic * harmonic)
             phaseIncs[k] = (2.0 * PI * stretchedHz) / sampleRate.toDouble()
+            // Comb-like hammer strike shaping + natural 1/k^alpha rolloff.
+            val rolloff = if (isGrand) 1.25 else 1.75
+            val strikeShape = if (k == 0) 1.0 else (0.35 + 0.65 * abs(sin(harmonic * PI * strikePos)))
+            val baseWeight = (1.0 / harmonic.toDouble().pow(rolloff)) * strikeShape
             // Velocity shapes upper harmonics: soft hits stay warm, loud hits shine.
-            val velTilt = if (k == 0) 1.0 else (0.35 + 0.65 * brightness).pow(k * 0.55)
+            val velTilt = if (k == 0) 1.0 else (0.35 + 0.65 * brightness).pow(k * 0.42)
             // Roll off high partials gently in the upper register so treble isn't shrill.
-            val regRoll = if (k == 0) 1.0 else (1.0 - 0.45 * pitchFrac).coerceIn(0.45, 1.0)
+            val regRoll = if (k == 0) 1.0 else (1.0 - 0.42 * pitchFrac).coerceIn(0.45, 1.0)
             partialAmps[k] = if (stretchedHz < nyquistLimit) {
-                baseWeights[k] * velTilt * regRoll
+                baseWeight * velTilt * regRoll
             } else {
                 0.0
             }
-            partialDecayMults[k] = exp(-baseDecayRate * decaySpeedMultipliers[k])
+            val decayMult = 1.0 + (harmonic - 1) * (if (isGrand) 0.42 else 0.62)
+            partialDecayMults[k] = exp(-baseDecayRate * decayMult)
         }
+
+        // Gentle constant-power stereo spread: bass slightly left, treble slightly right.
+        val panPos = ((pitchFrac - 0.5) * 0.72).coerceIn(-0.6, 0.6)
+        val angle = (panPos + 1.0) * (PI / 4.0)
+        val panL = cos(angle)
+        val panR = sin(angle)
 
         // Unison string detune: subtle acoustic chorus beating (~1.5 cents in Grand, ~0.8 cents in Felt).
         val detuneFactor = if (isGrand) 1.0009 else 1.00045
@@ -128,7 +150,7 @@ class PianoSynthCore(
         val hammerDecayMult = exp(-1.0 / (sampleRate * hammerDecaySec))
         val hammerCutoffHz = if (isGrand) 1900.0 + 1200.0 * brightness else 850.0 + 450.0 * brightness
         val hammerLpCoeff = (1.0 - exp(-2.0 * PI * hammerCutoffHz / sampleRate)).coerceIn(0.02, 0.85)
-        val hammerLevel = (if (isGrand) 0.24 else 0.14) * (0.4 + 0.6 * brightness)
+        val hammerLevel = (if (isGrand) 0.22 else 0.13) * (0.4 + 0.6 * brightness)
 
         synchronized(lock) {
             // Re-trigger same pitch cleanly if already active.
@@ -143,8 +165,9 @@ class PianoSynthCore(
             voices.add(
                 Voice(
                     pitch = clampedPitch,
-                    velocityGain = velNorm * (if (isGrand) 0.38 else 0.44),
-                    isGrand = isGrand,
+                    velocityGain = velNorm * (if (isGrand) 0.42 else 0.48),
+                    panL = panL,
+                    panR = panR,
                     partialCount = partialCount,
                     phases = phases,
                     phaseIncs = phaseIncs,
@@ -161,21 +184,41 @@ class PianoSynthCore(
         }
     }
 
-    fun noteOff(pitch: Int) {
+    override fun noteOff(pitch: Int) {
         synchronized(lock) {
             for (v in voices) {
-                if (v.pitch == pitch && !v.releasing) {
-                    v.releasing = true
-                    v.releaseStartEnv = releaseEnvelopeAt(v)
-                    v.releaseSamples = 0L
+                if (v.pitch == pitch) {
+                    v.keyHeld = false
+                    if (!sustainDown && !v.releasing) {
+                        v.releasing = true
+                        v.releaseStartEnv = releaseEnvelopeAt(v)
+                        v.releaseSamples = 0L
+                    }
                 }
             }
         }
     }
 
-    fun allNotesOff() {
+    override fun setSustainPedal(down: Boolean) {
         synchronized(lock) {
+            sustainDown = down
+            if (!down) {
+                for (v in voices) {
+                    if (!v.keyHeld && !v.releasing) {
+                        v.releasing = true
+                        v.releaseStartEnv = releaseEnvelopeAt(v)
+                        v.releaseSamples = 0L
+                    }
+                }
+            }
+        }
+    }
+
+    override fun allNotesOff() {
+        synchronized(lock) {
+            sustainDown = false
             for (v in voices) {
+                v.keyHeld = false
                 if (!v.releasing) {
                     v.releasing = true
                     v.releaseStartEnv = releaseEnvelopeAt(v)
@@ -185,33 +228,34 @@ class PianoSynthCore(
         }
     }
 
-    fun clear() {
+    override fun clear() {
         synchronized(lock) {
             voices.clear()
-            bodyLpState = 0.0
+            sustainDown = false
+            bodyLpL = 0.0
+            bodyLpR = 0.0
         }
     }
 
-    /**
-     * Renders [out.size] mono 16-bit PCM samples into [out].
-     * Returns true if any voice was audible during this buffer.
-     */
-    fun render(out: ShortArray): Boolean {
+    override fun renderStereo(left: FloatArray, right: FloatArray): Boolean {
+        val frames = minOf(left.size, right.size)
         val attackSamples = (sampleRate * 0.0028).coerceAtLeast(1.0)
         val releaseTotalSamples = (sampleRate * 0.16).coerceAtLeast(1.0)
         val twoPi = 2.0 * PI
-        // Gentle soundboard warmth low-pass (~7.5 kHz) on the master bus.
         val bodyLpCoeff = (1.0 - exp(-twoPi * 7500.0 / sampleRate)).coerceIn(0.1, 0.95)
         var anyAudible = false
 
         synchronized(lock) {
-            for (i in out.indices) {
+            for (i in 0 until frames) {
                 if (voices.isEmpty()) {
-                    bodyLpState *= 0.995
-                    out[i] = 0
+                    bodyLpL *= 0.995
+                    bodyLpR *= 0.995
+                    left[i] = 0f
+                    right[i] = 0f
                     continue
                 }
-                var sum = 0.0
+                var sumL = 0.0
+                var sumR = 0.0
                 var idx = 0
                 while (idx < voices.size) {
                     val v = voices[idx]
@@ -258,22 +302,41 @@ class PianoSynthCore(
                     } else {
                         (v.ageSamples / attackSamples).coerceIn(0.0, 1.0)
                     }
-                    sum += sample * gateEnv.coerceIn(0.0, 1.0) * v.velocityGain
+                    val out = sample * gateEnv.coerceIn(0.0, 1.0) * v.velocityGain
+                    sumL += out * v.panL
+                    sumR += out * v.panR
 
                     v.ageSamples++
                     if (v.releasing) v.releaseSamples++
                     idx++
                 }
 
-                bodyLpState += bodyLpCoeff * (sum - bodyLpState)
-                val limited = tanh(bodyLpState * 0.94)
-                out[i] = (limited * Short.MAX_VALUE).toInt()
-                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    .toShort()
-                if (limited != 0.0) anyAudible = true
+                bodyLpL += bodyLpCoeff * (sumL - bodyLpL)
+                bodyLpR += bodyLpCoeff * (sumR - bodyLpR)
+                val outL = bodyLpL.toFloat()
+                val outR = bodyLpR.toFloat()
+                left[i] = outL
+                right[i] = outR
+                if (outL != 0f || outR != 0f) anyAudible = true
             }
         }
         return anyAudible
+    }
+
+    /**
+     * Convenience mono 16-bit PCM render method kept for backward compatibility with JVM tests.
+     */
+    fun render(out: ShortArray): Boolean {
+        val left = FloatArray(out.size)
+        val right = FloatArray(out.size)
+        val active = renderStereo(left, right)
+        for (i in out.indices) {
+            val mixed = tanh(((left[i] + right[i]) * 0.7071).toDouble() * 0.94)
+            out[i] = (mixed * Short.MAX_VALUE).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+        }
+        return active
     }
 
     private fun releaseEnvelopeAt(
@@ -296,29 +359,51 @@ class PianoSynthCore(
 }
 
 /**
- * Android AudioTrack host wrapping [PianoSynthCore].
+ * Android stereo [AudioTrack] host wrapping a swappable [PianoSynthEngine] and [StereoAudioEffect].
  * Call [start] before triggering notes and [release] when the owning screen/sheet disposes.
  */
 class SimplePianoSynth(
     sampleRate: Int = 44100,
     initialVoice: PianoVoice = PianoVoice.GRAND,
+    initialEngine: PianoSynthEngine = PianoSynthCore(sampleRate = sampleRate, voice = initialVoice),
+    initialEffect: StereoAudioEffect = FreeverbEffect(sampleRate = sampleRate),
 ) {
-    private val core = PianoSynthCore(sampleRate = sampleRate, voice = initialVoice)
+    @Volatile
+    private var engine: PianoSynthEngine = initialEngine
+
+    @Volatile
+    private var effect: StereoAudioEffect = initialEffect
 
     var voice: PianoVoice
-        get() = core.voice
+        get() = (engine as? PianoSynthCore)?.voice ?: PianoVoice.GRAND
         set(value) {
-            core.voice = value
+            val current = engine
+            if (current is PianoSynthCore) {
+                current.voice = value
+            }
         }
+
+    fun setEngine(next: PianoSynthEngine) {
+        engine.clear()
+        effect.reset()
+        engine = next
+    }
+
+    fun setEffect(next: StereoAudioEffect) {
+        effect.reset()
+        effect = next
+    }
+
     private val running = AtomicBoolean(false)
     private var worker: Thread? = null
     private var audioTrack: AudioTrack? = null
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        val sr = engine.sampleRate
         val minBuf = AudioTrack.getMinBufferSize(
-            core.sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
+            sr,
+            AudioFormat.CHANNEL_OUT_STEREO,
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(4096)
 
@@ -333,8 +418,8 @@ class SimplePianoSynth(
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(core.sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setSampleRate(sr)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build(),
                 )
                 .setBufferSizeInBytes(minBuf * 2)
@@ -350,15 +435,34 @@ class SimplePianoSynth(
 
         audioTrack = track
         track.play()
-        val buf = ShortArray(512)
+        val frames = 512
+        val left = FloatArray(frames)
+        val right = FloatArray(frames)
+        val interleaved = ShortArray(frames * 2)
+        var tailBlocks = 0
+
         worker = Thread({
             try {
                 while (running.get()) {
-                    val active = core.render(buf)
+                    val active = engine.renderStereo(left, right)
                     if (active) {
-                        track.write(buf, 0, buf.size)
+                        tailBlocks = (sr * 1.4f / frames).toInt().coerceAtLeast(16)
+                    }
+                    if (active || tailBlocks > 0) {
+                        if (!active) tailBlocks--
+                        effect.process(left, right, frames)
+                        for (i in 0 until frames) {
+                            val l = tanh(left[i].toDouble() * 0.94)
+                            val r = tanh(right[i].toDouble() * 0.94)
+                            interleaved[i * 2] = (l * Short.MAX_VALUE).toInt()
+                                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                .toShort()
+                            interleaved[i * 2 + 1] = (r * Short.MAX_VALUE).toInt()
+                                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                .toShort()
+                        }
+                        track.write(interleaved, 0, interleaved.size)
                     } else {
-                        // Write brief silence to avoid stalling, then sleep lightly when idle.
                         Thread.sleep(10L)
                     }
                 }
@@ -380,15 +484,19 @@ class SimplePianoSynth(
 
     fun noteOn(pitch: Int, velocity: Int = 88) {
         if (!running.get()) start()
-        core.noteOn(pitch, velocity)
+        engine.noteOn(pitch, velocity)
     }
 
     fun noteOff(pitch: Int) {
-        core.noteOff(pitch)
+        engine.noteOff(pitch)
+    }
+
+    fun setSustainPedal(down: Boolean) {
+        engine.setSustainPedal(down)
     }
 
     fun allNotesOff() {
-        core.allNotesOff()
+        engine.allNotesOff()
     }
 
     /**
@@ -438,10 +546,12 @@ class SimplePianoSynth(
 
     fun release() {
         if (!running.compareAndSet(true, false)) {
-            core.clear()
+            engine.clear()
+            effect.reset()
             return
         }
-        core.clear()
+        engine.clear()
+        effect.reset()
         worker?.interrupt()
         worker = null
         audioTrack = null
