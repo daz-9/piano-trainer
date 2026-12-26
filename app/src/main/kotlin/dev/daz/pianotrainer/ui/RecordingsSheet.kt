@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -139,7 +140,8 @@ fun RecordingsSheet(
     var previewElapsedSec by remember { mutableStateOf(0) }
     var sendPreviewToPiano by remember { mutableStateOf(false) }
     var voice by remember(initialVoice) { mutableStateOf(initialVoice) }
-    val synth = remember { SimplePianoSynth(initialVoice = voice) }
+    val context = LocalContext.current
+    val synth = remember { SimplePianoSynth(context = context, initialVoice = voice) }
     LaunchedEffect(voice) {
         synth.voice = voice
     }
@@ -285,13 +287,13 @@ fun RecordingsSheet(
                         ) {
                             if (!(sendPreviewToPiano && canSendToPiano)) {
                                 FilterChip(
-                                    selected = voice == PianoVoice.GRAND,
+                                    selected = true,
                                     onClick = {
-                                        val next = if (voice == PianoVoice.GRAND) PianoVoice.FELT else PianoVoice.GRAND
+                                        val next = voice.next()
                                         voice = next
                                         onVoiceChange(next)
                                     },
-                                    label = { Text(if (voice == PianoVoice.GRAND) "Grand" else "Felt") },
+                                    label = { Text(voice.displayName) },
                                 )
                             }
                             if (canSendToPiano) {

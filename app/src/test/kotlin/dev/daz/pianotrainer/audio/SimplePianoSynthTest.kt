@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.abs
 
 class SimplePianoSynthTest {
@@ -155,5 +156,70 @@ class SimplePianoSynthTest {
         val softPeak = sBuf.maxOf { abs(it.toInt()) }
         val loudPeak = lBuf.maxOf { abs(it.toInt()) }
         assertTrue("Expected louder velocity to have higher peak ($loudPeak > $softPeak)", loudPeak > softPeak * 2)
+    }
+
+    @Test
+    fun mdaPianoEngineDecodesAssetAndRendersStereoChordWithSustain() {
+        val assetFile = findSynthAsset("mda_piano.pcm")
+        val waves = MdaPianoEngine.decodePcmBytes(assetFile.readBytes())
+        assertEquals(586349, waves.size)
+
+        val engine = MdaPianoEngine(waves = waves, sampleRate = 44100)
+        val left = FloatArray(1024)
+        val right = FloatArray(1024)
+        assertFalse(engine.renderStereo(left, right))
+
+        engine.setSustainPedal(true)
+        listOf(48, 60, 64, 67).forEach { engine.noteOn(it, 100) }
+        assertTrue(engine.renderStereo(left, right))
+        assertTrue(left.all { it.isFinite() } && right.all { it.isFinite() })
+        assertTrue("Expected audible MDA Piano output", left.any { abs(it) > 0.01f })
+
+        engine.noteOff(60)
+        assertEquals(4, engine.activeVoiceCount())
+        engine.setSustainPedal(false)
+        engine.allNotesOff()
+        repeat(60) { engine.renderStereo(left, right) }
+        assertEquals(0, engine.activeVoiceCount())
+    }
+
+    @Test
+    fun pfPartialEngineDecodesSalamanderAssetAndRendersFiniteStereoAudio() {
+        val assetFile = findSynthAsset("pf_salamander.bin")
+        val patch = PfPartialEngine.decodePatchBytes(assetFile.readBytes())
+        val engine = PfPartialEngine(patch = patch, sampleRate = 44100)
+        val left = FloatArray(1024)
+        val right = FloatArray(1024)
+        assertFalse(engine.renderStereo(left, right))
+
+        listOf(48, 60, 64, 67).forEach { engine.noteOn(it, 96) }
+        assertTrue(engine.renderStereo(left, right))
+        assertTrue(left.all { it.isFinite() } && right.all { it.isFinite() })
+        assertTrue("Expected audible Salamander output", left.any { abs(it) > 0.005f })
+
+        engine.allNotesOff()
+        repeat(30) { engine.renderStereo(left, right) }
+        assertEquals(0, engine.activeVoiceCount())
+    }
+
+    @Test
+    fun pianoVoiceCyclesThroughAllEngines() {
+        var v = PianoVoice.MDA_PIANO
+        val visited = mutableListOf(v)
+        repeat(PianoVoice.entries.size - 1) {
+            v = v.next()
+            visited += v
+        }
+        assertEquals(PianoVoice.entries.size, visited.toSet().size)
+        assertEquals(PianoVoice.MDA_PIANO, v.next())
+    }
+
+    private fun findSynthAsset(name: String): File {
+        val candidates = listOf(
+            File("src/main/assets/synth/$name"),
+            File("app/src/main/assets/synth/$name"),
+        )
+        return candidates.firstOrNull { it.isFile }
+            ?: error("Synth asset not found: $name (cwd=${File(".").absolutePath})")
     }
 }

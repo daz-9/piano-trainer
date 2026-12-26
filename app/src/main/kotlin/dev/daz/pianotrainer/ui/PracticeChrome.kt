@@ -248,9 +248,9 @@ internal fun PracticeTempoBar(
         )
         if (synthAudioEnabled && !(sendToPiano && canSendMidi)) {
             FilterChip(
-                selected = pianoVoice == PianoVoice.GRAND,
+                selected = true,
                 onClick = onTogglePianoVoice,
-                label = { Text(if (pianoVoice == PianoVoice.GRAND) "Grand" else "Felt") },
+                label = { Text(pianoVoice.displayName) },
             )
         }
         FilterChip(

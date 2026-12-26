@@ -55,7 +55,7 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putBoolean("global:simple_mode", enabled).apply()
     }
 
-    fun loadPianoVoice(): String = prefs.getString("global:piano_voice", "GRAND") ?: "GRAND"
+    fun loadPianoVoice(): String = prefs.getString("global:piano_voice", "MDA_PIANO") ?: "MDA_PIANO"
 
     fun savePianoVoice(voiceName: String) {
         prefs.edit().putString("global:piano_voice", voiceName).apply()

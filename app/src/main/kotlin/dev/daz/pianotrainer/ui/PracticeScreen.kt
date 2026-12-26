@@ -113,10 +113,10 @@ fun PracticeScreen(
 
     var pianoVoice by remember {
         mutableStateOf(
-            runCatching { PianoVoice.valueOf(globalPrefs.loadPianoVoice()) }.getOrDefault(PianoVoice.GRAND),
+            runCatching { PianoVoice.valueOf(globalPrefs.loadPianoVoice()) }.getOrDefault(PianoVoice.MDA_PIANO),
         )
     }
-    val synth = remember { SimplePianoSynth(initialVoice = pianoVoice) }
+    val synth = remember { SimplePianoSynth(context = context, initialVoice = pianoVoice) }
     LaunchedEffect(pianoVoice) { synth.voice = pianoVoice }
     DisposableEffect(Unit) { onDispose { synth.release() } }
 
@@ -416,7 +416,7 @@ fun PracticeScreen(
                     onToggleTempoPlaying = { isTempoPlaying = !isTempoPlaying },
                     onToggleSynthAudio = { synthAudioEnabled = !synthAudioEnabled },
                     onTogglePianoVoice = {
-                        val next = if (pianoVoice == PianoVoice.GRAND) PianoVoice.FELT else PianoVoice.GRAND
+                        val next = pianoVoice.next()
                         pianoVoice = next
                         globalPrefs.savePianoVoice(next.name)
                     },

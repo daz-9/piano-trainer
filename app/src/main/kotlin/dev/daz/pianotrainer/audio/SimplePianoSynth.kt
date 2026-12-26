@@ -1,5 +1,6 @@
 package dev.daz.pianotrainer.audio
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -14,11 +15,19 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Selectable synthesis timbre for the built-in offline additive piano engine.
+ * Selectable synthesis voice for the built-in offline piano player.
  */
-enum class PianoVoice {
-    FELT,
-    GRAND,
+enum class PianoVoice(val displayName: String) {
+    MDA_PIANO("MDA Piano"),
+    PF_SALAMANDER("Salamander"),
+    GRAND("Grand"),
+    FELT("Felt"),
+    ;
+
+    fun next(): PianoVoice {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
 }
 
 /**
@@ -363,25 +372,57 @@ class PianoSynthCore(
  * Call [start] before triggering notes and [release] when the owning screen/sheet disposes.
  */
 class SimplePianoSynth(
+    private val context: Context? = null,
     sampleRate: Int = 44100,
-    initialVoice: PianoVoice = PianoVoice.GRAND,
-    initialEngine: PianoSynthEngine = PianoSynthCore(sampleRate = sampleRate, voice = initialVoice),
+    initialVoice: PianoVoice = PianoVoice.MDA_PIANO,
+    initialEngine: PianoSynthEngine? = null,
     initialEffect: StereoAudioEffect = FreeverbEffect(sampleRate = sampleRate),
 ) {
+    private val sr = sampleRate
+
     @Volatile
-    private var engine: PianoSynthEngine = initialEngine
+    private var currentVoice: PianoVoice = initialVoice
+
+    @Volatile
+    private var engine: PianoSynthEngine = initialEngine ?: buildEngineForVoice(initialVoice)
 
     @Volatile
     private var effect: StereoAudioEffect = initialEffect
 
     var voice: PianoVoice
-        get() = (engine as? PianoSynthCore)?.voice ?: PianoVoice.GRAND
+        get() = currentVoice
         set(value) {
+            if (value == currentVoice && engine.id == expectedEngineId(value)) return
+            currentVoice = value
             val current = engine
-            if (current is PianoSynthCore) {
+            if (current is PianoSynthCore && (value == PianoVoice.GRAND || value == PianoVoice.FELT)) {
                 current.voice = value
+            } else {
+                setEngine(buildEngineForVoice(value))
             }
         }
+
+    private fun expectedEngineId(v: PianoVoice): String = when (v) {
+        PianoVoice.MDA_PIANO -> "mda_concert"
+        PianoVoice.PF_SALAMANDER -> "pf_salamander"
+        PianoVoice.GRAND -> "additive_grand"
+        PianoVoice.FELT -> "additive_felt"
+    }
+
+    private fun buildEngineForVoice(v: PianoVoice): PianoSynthEngine = when (v) {
+        PianoVoice.MDA_PIANO -> {
+            val waves = loadMdaWaves(context)
+            if (waves != null) MdaPianoEngine(waves = waves, sampleRate = sr)
+            else PianoSynthCore(sampleRate = sr, voice = PianoVoice.GRAND)
+        }
+        PianoVoice.PF_SALAMANDER -> {
+            val patch = loadPfSalamanderPatch(context)
+            if (patch != null) PfPartialEngine(patch = patch, sampleRate = sr)
+            else PianoSynthCore(sampleRate = sr, voice = PianoVoice.GRAND)
+        }
+        PianoVoice.GRAND -> PianoSynthCore(sampleRate = sr, voice = PianoVoice.GRAND)
+        PianoVoice.FELT -> PianoSynthCore(sampleRate = sr, voice = PianoVoice.FELT)
+    }
 
     fun setEngine(next: PianoSynthEngine) {
         engine.clear()
@@ -555,5 +596,37 @@ class SimplePianoSynth(
         worker?.interrupt()
         worker = null
         audioTrack = null
+    }
+
+    private companion object {
+        @Volatile
+        private var cachedMdaWaves: ShortArray? = null
+
+        @Volatile
+        private var cachedPfPatch: PfPartialEngine.Patch? = null
+
+        private fun loadMdaWaves(context: Context?): ShortArray? {
+            cachedMdaWaves?.let { return it }
+            val appCtx = context?.applicationContext ?: return null
+            return synchronized(this) {
+                cachedMdaWaves ?: runCatching {
+                    appCtx.assets.open(MdaPianoEngine.ASSET_PATH).use { it.readBytes() }
+                }.mapCatching { MdaPianoEngine.decodePcmBytes(it) }.getOrNull()?.also {
+                    cachedMdaWaves = it
+                }
+            }
+        }
+
+        private fun loadPfSalamanderPatch(context: Context?): PfPartialEngine.Patch? {
+            cachedPfPatch?.let { return it }
+            val appCtx = context?.applicationContext ?: return null
+            return synchronized(this) {
+                cachedPfPatch ?: runCatching {
+                    appCtx.assets.open(PfPartialEngine.ASSET_PATH).use { it.readBytes() }
+                }.mapCatching { PfPartialEngine.decodePatchBytes(it) }.getOrNull()?.also {
+                    cachedPfPatch = it
+                }
+            }
+        }
     }
 }
