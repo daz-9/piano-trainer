@@ -67,6 +67,7 @@ internal fun PracticeTopBar(
     onStartLoopSelection: () -> Unit,
     onClearLoop: () -> Unit,
     onNextMeasure: () -> Unit,
+    onCycleHandFilter: () -> Unit,
     onTogglePlay: () -> Unit,
     onToggleRecord: () -> Unit,
     onOpenTools: () -> Unit,
@@ -165,6 +166,19 @@ internal fun PracticeTopBar(
                 OutlinedButton(onClick = onNextMeasure) {
                     Text("▶")
                 }
+                FilterChip(
+                    selected = handFilter != PracticeHandFilter.BOTH,
+                    onClick = onCycleHandFilter,
+                    label = {
+                        Text(
+                            when (handFilter) {
+                                PracticeHandFilter.BOTH -> "L+R"
+                                PracticeHandFilter.RIGHT -> "RH"
+                                PracticeHandFilter.LEFT -> "LH"
+                            },
+                        )
+                    },
+                )
                 FilterChip(
                     selected = isTempoPlaying,
                     onClick = onTogglePlay,
