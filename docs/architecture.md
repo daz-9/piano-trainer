@@ -25,7 +25,7 @@ File / content:// URI (in-app picker or Android ACTION_VIEW / ACTION_SEND)
 Roland FP-10 (BLE-MIDI GATT or USB MIDI)
   └─ MidiConnectionManager
        ├─ Input: openOutputPort(0) -> MidiMessageParser -> SharedFlow<MidiEvent> + StateFlow activeNotes / sustainPedal
-       │    └─ PracticeScreen LaunchedEffect(engine, midiManager):
+       │    └─ PracticeScreen LaunchedEffect(engine, midiManager) -> PracticeSessionCoordinator:
        │         ├─ MidiRecorder.record(event)
        │         ├─ Velocity cutoff check (event.velocity < currentMinHitVelocity -> ignored on sheet)
        │         ├─ PracticeEngine.onNoteOn / onNoteOff
@@ -100,7 +100,7 @@ Roland FP-10 (BLE-MIDI GATT or USB MIDI)
 
 ## 4. Critical Invariants & Gotchas
 
-1. **Never rebuild `PracticeEngine` for visual-only toggles:** `AutoFingering` and `fingeringOverrides` are applied as display overlays in `PracticeScreen.kt` (`displaySteps`), NOT baked into `PreparedScore`, so toggling them never resets jumps, active Repeat loops, or hand filters.
+1. **Never rebuild `PracticeEngine` for visual-only toggles:** `AutoFingering` and `fingeringOverrides` are applied as display overlays via `PracticeSessionCoordinator.applyFingeringOverlays(...)` in `PracticeScreen.kt` (`displaySteps`), NOT baked into `PreparedScore`, so toggling them never resets jumps, active Repeat loops, or hand filters.
 2. **Use `rememberUpdatedState` inside `LaunchedEffect(engine, midiManager)`:** Live settings like `minHitVelocity` must be read through `rememberUpdatedState` so changing a slider never restarts the MIDI collector.
 3. **Android MIDI port naming is inverted from intuition:** `openOutputPort(0)` reads MIDI *from* the keyboard; `openInputPort(0)` sends MIDI *to* the keyboard's speakers.
 4. **Material 3 `1.5.0` APIs (zero deprecation warnings):**

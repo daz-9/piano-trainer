@@ -32,7 +32,8 @@ A non-gamified, Kotlin-first Android piano learning app focused on **Bluetooth L
 See [AGENTS.md](AGENTS.md) for architecture, device facts, Roland FP-10 BLE-MIDI notes, and engineering rules.
 See [docs/architecture.md](docs/architecture.md) for the complete file-by-file codebase map, data flows, and invariants.
 See [docs/roadmap.md](docs/roadmap.md) for the full implemented feature list and remaining roadmap.
-See [docs/file-formats.md](docs/file-formats.md) for supported MIDI and MusicXML formats.
+See [docs/file-formats.md](docs/file-formats.md) for supported MIDI, MusicXML, and MuseScore formats.
+See [docs/fdroid.md](docs/fdroid.md) for F-Droid packaging notes.
 
 ## License
 - App source code: **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).

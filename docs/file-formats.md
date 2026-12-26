@@ -2,7 +2,7 @@
 
 Reference notes for importing piano scores into `piano-trainer`.
 
-## MVP — Standard MIDI Files (`.mid` / `.midi`)
+## Standard MIDI Files (`.mid` / `.midi`)
 Parsed with `dev.atsushieno:ktmidi:0.12.0`.
 
 - **SMF Type 1 (multi-track)** — Most common from **MuseScore** and modern notation editors.
@@ -23,15 +23,15 @@ Parsed with `dev.atsushieno:ktmidi:0.12.0`.
   - Corrupt or non-standard metadata text encoding (UTF-8 / Latin-1 fallback).
 - **Android import mechanism:** Use Storage Access Framework (`ActivityResultContracts.OpenDocument`) with MIME types `audio/midi`, `audio/x-midi`, and fallback `*/*` (because Android browsers/file managers frequently tag `.mid` downloads inconsistently, e.g., `application/octet-stream`). Copy imported files into app-internal storage (`context.filesDir/scores/`) so access persists without holding fragile URI permissions.
 
-## Planned / Future Formats (Keep Architecture Ready)
-Keep an internal score data model (`Score`, `ScorePart`, `NoteEvent`, `TempoChange`, `TimeSigChange`) decoupled from `ktmidi` so additional importers plug in later:
+## Additional Supported Formats
+All importers plug into the same internal score data model (`Score`, `ScorePart`, `NoteEvent`, `TempoChange`, `TimeSigChange`) decoupled from `ktmidi`:
 
 - **MusicXML (`.musicxml`, `.xml`, compressed `.mxl`)**
   - Supported by MuseScore, IMSLP community transcriptions, Flat, Noteflight, etc.
   - `.mxl` is a ZIP archive containing `META-INF/container.xml` pointing to the root MusicXML score file.
   - Carries explicit **staff numbers (RH=1, LH=2)**, **key signatures**, **enharmonic spellings**, **fingerings**, **ties**, **slurs**, and **dynamics** that raw MIDI loses.
 - **MuseScore Native (`.mscz`, `.mscx`)**
-  - `.mscz` is a ZIP containing the XML `.mscx` score. Low priority — most users can export `.mid` or `.mxl` from MuseScore, and `.mscz` schema changes across MuseScore major versions (3 vs 4).
+  - `.mscz` is a ZIP containing the XML `.mscx` score (MuseScore 3 & 4 supported).
 
 ## Visual Presentation for Score Practice
 **Falling-note / piano-roll bars are NOT planned soon.** The core UX is **real sheet music (grand staff)** with live MIDI verification and clear right/wrong visual feedback.
@@ -41,4 +41,4 @@ For `.mid` files (where enharmonic spelling, beams, and ties aren't explicitly s
 - Use `Key Signature` (`0xFF 0x59`) meta events when present to infer sharp/flat spelling cleanly; fall back to sensible chromatic defaults otherwise.
 - Assign staves via explicit user track mapping (SMF Type 1) or channel/split-point (SMF Type 0).
 - Render notes on a clean grand staff (treble + bass clefs, ledger lines, accidentals, barlines, playhead/cursor, and per-note correct/wrong/expected visual feedback).
-- Adding **MusicXML (`.musicxml` / `.mxl`)** later plugs into the same `Score` model to provide exact engraved spelling, beams, slurs, ties, and fingerings.
+- MusicXML (`.musicxml` / `.xml` / `.mxl`) and MuseScore (`.mscz` / `.mscx`) importers plug into the same `Score` model to provide exact engraved spelling, beams, slurs, ties, and fingerings.

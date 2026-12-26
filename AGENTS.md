@@ -12,20 +12,19 @@ A **non-gamified, Kotlin-first Android piano learning app** built around **real 
 - **MIDI only — NO microphone/audio input:** We do **not** listen to acoustic input via mic (`RECORD_AUDIO` must NOT be requested). All note/pedal detection comes exclusively from **MIDI** (`android.media.midi`).
 - **Primary transport: Bluetooth LE MIDI (BLE-MIDI).** Secondary transport: **USB MIDI** (class-compliant USB host). Both feed into a single unified MIDI abstraction layer.
 - **Language:** **Kotlin** wherever possible (UI, state, MIDI layer, music theory, exercise engine, persistence). Avoid C++/NDK unless a measured latency issue genuinely requires it.
-- **UI stack (planned):** Jetpack Compose + **Material 3 Expressive (`M3E`, `material3:1.5.0`)**, dark-first, high-contrast landscape music-stand layout (`FLAG_KEEP_SCREEN_ON`).
+- **UI stack:** Jetpack Compose + **Material 3 Expressive (`M3E`, `material3:1.5.0`)**, dark-first, high-contrast landscape music-stand layout (`FLAG_KEEP_SCREEN_ON`).
 - **Selected MIDI & core libraries (locked in):**
   - **BLE-MIDI & USB MIDI transport:** Native Android `android.media.midi` (`MidiManager` + `BluetoothLeScanner` → `openBluetoothDevice(...)`, `MidiManager.DeviceCallback` for USB hot-plug). Skip third-party BLE/USB drivers (`kshoji/*`, JUCE).
   - **SMF (`.mid`) parsing & MIDI data model:** `dev.atsushieno:ktmidi:0.12.0` (Maven Central, Kotlin Multiplatform).
   - **Reactive event stream:** `kotlinx-coroutines-android` (`StateFlow` / `SharedFlow`).
 
-### MVP Scope (Locked In)
+### Core Scope (Locked In)
 1. **MIDI Connection & Live Monitor** — In-app BLE-MIDI scanner/connector (Roland FP-10) with auto-reconnect, USB MIDI hot-plug, live 88-key visualizer (velocity + CC 64 sustain pedal), and toggleable raw MIDI debug view.
 2. **Score Library & Sheet-Music Practice** — **M3E** score selection menu, import **`.mid`/`.midi`** and **MusicXML (`.musicxml`/`.xml`/`.mxl`)** files (MuseScore and other web sources; see [docs/file-formats.md](docs/file-formats.md)), **render real sheet music (grand staff) with fingering numbers (`1`–`5`)**, verify live MIDI playing against the score, and show **clear visual feedback when notes are played right or wrong** (hand separation L/R/Both, slow-down tempo control, A–B section looping, wait-for-note mode).
 3. **Music-Stand Visual Style** — Stationary white-paper sheet music (`#FAF8F3`) inside a dark-first landscape tablet layout (`2560×1600`, `FLAG_KEEP_SCREEN_ON`).
 
 *Explicitly NOT planned soon:* **Falling-note / piano-roll bars.** Focus on **real sheet music notation** and accurate right/wrong visual feedback.
-*Deferred / post-MVP:* Cross-piece insights & chord-spread timing, library sort options, scales/arpeggios/chords drills, live chord detector, drag-and-drop folders.
-*Completed post-MVP highlights:* DP auto-fingering overlay + long-press fingering edits, Bravura SMuFL engraving (beaming, triplets, rests, `8va`/`8vb`, ties/slurs, hairpins, sustain pedal), built-in `Grand`/`Felt` piano synth + FP-10 MIDI output, RhythmTracker + woodblock click, MIDI take recording/playback/export, persistent Insights & offline Practice Coach, nested folders, non-destructive score rename, Simple Mode. See [docs/roadmap.md](docs/roadmap.md).
+*See [docs/roadmap.md](docs/roadmap.md) for the implemented feature list and remaining roadmap.*
 
 ---
 
@@ -69,6 +68,7 @@ piano-trainer/
 ├── .github/workflows/       # CI (fast Debug on push; R8 Release + GitHub Release on v* tags)
 ├── docs/
 │   ├── architecture.md      # Full codebase map, data flows, invariants & gotchas
+│   ├── fdroid.md            # F-Droid submission guide and draft metadata recipe
 │   ├── file-formats.md      # MIDI / MusicXML / MuseScore format notes
 │   ├── roadmap.md           # Implemented feature inventory & remaining roadmap
 │   └── screenshots/         # Status-bar-free tablet screenshots
@@ -80,7 +80,7 @@ piano-trainer/
         │   ├── AndroidManifest.xml       # sensorLandscape, configChanges, ACTION_VIEW/SEND filters
         │   ├── assets/fonts/Bravura.otf  # Bundled SMuFL music font (+ OFL.txt)
         │   └── kotlin/dev/daz/pianotrainer/  # MainActivity, midi/, audio/, score/, ui/
-        └── test/kotlin/dev/daz/pianotrainer/ # 14 JUnit4 unit test suites
+        └── test/kotlin/dev/daz/pianotrainer/ # 17 JUnit4 unit test suites
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the full file-by-file breakdown and "Where to Edit" table.
@@ -92,7 +92,7 @@ See [docs/architecture.md](docs/architecture.md) for the full file-by-file break
 This Termux environment has `openjdk-17` (`17.0.21.1`), `openjdk-21` (`21.0.13.1`, current default), and `kotlin` (`2.5.0` / `kotlinc`) installed locally for fast pure-Kotlin checks and unit tests. It does **not** have Gradle or the Android SDK/build-tools installed locally. Two supported build paths:
 
 1. **GitHub Actions (recommended):**
-   - `ubuntu-latest`, `actions/checkout@v7`, `actions/setup-java@v6` (Temurin JDK 17), `gradle/actions/setup-gradle@v6`, `actions/upload-artifact@v7`.
+   - `ubuntu-latest`, `actions/checkout@v7`, `actions/setup-java@v6` (Temurin JDK 17), `gradle/actions/setup-gradle@v6` (`gradle-version: '9.3.1'`, no `gradlew` wrapper committed), `actions/upload-artifact@v7`.
    - Every `push` / `pull_request` runs combined `:app:testDebugUnitTest :app:assembleDebug` (~1m15s) for fast iteration.
    - Pushing a `v*` tag (or manual `workflow_dispatch` with `build_release=true`) builds the R8 Release APK (`~3.7 MB`) and auto-publishes a GitHub Release on tags.
    - Pull on tablet with `gh run download` into `$TMPDIR` and install in place via `rish -c 'pm install -r ...'`.
