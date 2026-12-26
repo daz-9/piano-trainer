@@ -17,6 +17,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -62,3 +64,14 @@ jobs:
         with:
           name: piano-trainer-release-apk
           path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "piano-trainer-${TAG}.apk"
+          gh release create "$TAG" "piano-trainer-${TAG}.apk" \
+            --title "Piano Trainer ${TAG}" \
+            --generate-notes
