@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
@@ -21,6 +22,12 @@ enum class PianoVoice {
 /**
  * Pure-Kotlin polyphonic piano synthesis core (no Android dependencies),
  * decoupled from AudioTrack so it can be unit-tested directly on the JVM.
+ *
+ * Models acoustic piano timbre via:
+ *  - Stiff-string inharmonicity: f_k = k * f_0 * sqrt(1 + B * k^2)
+ *  - Per-partial exponential decay (upper partials fade progressively faster than the fundamental)
+ *  - Continuous unison string detuning (separate phase accumulator — no wrap buzz)
+ *  - Velocity-mapped spectral brightness + filtered wooden hammer-strike transient
  */
 class PianoSynthCore(
     val sampleRate: Int = 44100,
@@ -29,39 +36,104 @@ class PianoSynthCore(
 ) {
     @Volatile
     var voice: PianoVoice = voice
+
     private class Voice(
         val pitch: Int,
-        val freqHz: Double,
         val velocityGain: Double,
-        val decayRate: Double,
-        var phase: Double = 0.0,
+        val isGrand: Boolean,
+        val partialCount: Int,
+        val phases: DoubleArray,
+        val phaseIncs: DoubleArray,
+        val partialAmps: DoubleArray,
+        val partialEnvs: DoubleArray,
+        val partialDecayMults: DoubleArray,
+        var unisonPhase: Double = 0.0,
+        val unisonPhaseInc: Double,
+        var hammerEnv: Double,
+        val hammerDecayMult: Double,
+        val hammerLpCoeff: Double,
+        var hammerLpState: Double = 0.0,
+        var noiseSeed: Int,
         var ageSamples: Long = 0L,
         var releasing: Boolean = false,
         var releaseSamples: Long = 0L,
         var releaseStartEnv: Double = 1.0,
-    ) {
-        val phaseInc: Double = (2.0 * PI * freqHz) / 44100.0
-    }
+    )
 
     private val lock = Any()
     private val voices = ArrayList<Voice>(maxVoices)
+    private var bodyLpState: Double = 0.0
 
     fun activeVoiceCount(): Int = synchronized(lock) { voices.size }
 
     fun noteOn(pitch: Int, velocity: Int = 88) {
         val clampedPitch = pitch.coerceIn(21, 108)
-        val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(1.35)
+        val clampedVel = velocity.coerceIn(1, 127)
+        val velRatio = clampedVel / 127.0
+        val velNorm = velRatio.pow(1.35)
+        val brightness = velRatio.pow(0.85)
         val freqHz = midiToHz(clampedPitch)
-        // High notes decay faster, bass notes ring warmer and longer (natural piano curve).
-        val baseDecay = if (voice == PianoVoice.GRAND) 3.6 else 2.8
-        val decaySeconds = (baseDecay * (0.54).pow((clampedPitch - 21) / 48.0)).coerceIn(0.45, 4.2)
-        val decayRate = 4.5 / (decaySeconds * sampleRate)
+        val isGrand = voice == PianoVoice.GRAND
+
+        // Natural piano decay: bass strings ring long, treble strings decay quickly.
+        val baseDecay = if (isGrand) 4.2 else 3.1
+        val decaySeconds = (baseDecay * (0.52).pow((clampedPitch - 21) / 48.0)).coerceIn(0.45, 5.0)
+        val baseDecayRate = 4.6 / (decaySeconds * sampleRate)
+
+        // Piano string stiffness (inharmonicity coefficient B increases with pitch).
+        val pitchFrac = (clampedPitch - 21) / 87.0
+        val inharmonicityB = (0.00012 + 0.00048 * pitchFrac * pitchFrac) * (if (isGrand) 1.0 else 0.7)
+
+        val partialCount = if (isGrand) 7 else 5
+        val baseWeights = if (isGrand) {
+            doubleArrayOf(1.00, 0.52, 0.32, 0.20, 0.12, 0.075, 0.045)
+        } else {
+            doubleArrayOf(1.00, 0.34, 0.15, 0.065, 0.028)
+        }
+        val decaySpeedMultipliers = if (isGrand) {
+            doubleArrayOf(1.00, 1.38, 1.95, 2.75, 3.80, 5.10, 6.80)
+        } else {
+            doubleArrayOf(1.00, 1.65, 2.50, 3.60, 5.00)
+        }
+
+        val phases = DoubleArray(partialCount)
+        val phaseIncs = DoubleArray(partialCount)
+        val partialAmps = DoubleArray(partialCount)
+        val partialEnvs = DoubleArray(partialCount) { 1.0 }
+        val partialDecayMults = DoubleArray(partialCount)
+        val nyquistLimit = sampleRate * 0.44
+
+        for (k in 0 until partialCount) {
+            val harmonic = k + 1
+            val stretchedHz = harmonic * freqHz * sqrt(1.0 + inharmonicityB * harmonic * harmonic)
+            phaseIncs[k] = (2.0 * PI * stretchedHz) / sampleRate.toDouble()
+            // Velocity shapes upper harmonics: soft hits stay warm, loud hits shine.
+            val velTilt = if (k == 0) 1.0 else (0.35 + 0.65 * brightness).pow(k * 0.55)
+            // Roll off high partials gently in the upper register so treble isn't shrill.
+            val regRoll = if (k == 0) 1.0 else (1.0 - 0.45 * pitchFrac).coerceIn(0.45, 1.0)
+            partialAmps[k] = if (stretchedHz < nyquistLimit) {
+                baseWeights[k] * velTilt * regRoll
+            } else {
+                0.0
+            }
+            partialDecayMults[k] = exp(-baseDecayRate * decaySpeedMultipliers[k])
+        }
+
+        // Unison string detune: subtle acoustic chorus beating (~1.5 cents in Grand, ~0.8 cents in Felt).
+        val detuneFactor = if (isGrand) 1.0009 else 1.00045
+        val unisonInc = (2.0 * PI * freqHz * detuneFactor) / sampleRate.toDouble()
+
+        // Filtered hammer-strike transient (short percussive wooden/felt thump on onset).
+        val hammerDecaySec = if (isGrand) 0.0042 else 0.0055
+        val hammerDecayMult = exp(-1.0 / (sampleRate * hammerDecaySec))
+        val hammerCutoffHz = if (isGrand) 1900.0 + 1200.0 * brightness else 850.0 + 450.0 * brightness
+        val hammerLpCoeff = (1.0 - exp(-2.0 * PI * hammerCutoffHz / sampleRate)).coerceIn(0.02, 0.85)
+        val hammerLevel = (if (isGrand) 0.24 else 0.14) * (0.4 + 0.6 * brightness)
 
         synchronized(lock) {
             // Re-trigger same pitch cleanly if already active.
             voices.removeAll { it.pitch == clampedPitch }
             if (voices.size >= maxVoices) {
-                // Steal the oldest releasing voice first, otherwise oldest active voice.
                 val victimIdx = voices.indices.minWithOrNull(
                     compareBy<Int> { if (voices[it].releasing) 0 else 1 }
                         .thenByDescending { voices[it].ageSamples },
@@ -71,9 +143,19 @@ class PianoSynthCore(
             voices.add(
                 Voice(
                     pitch = clampedPitch,
-                    freqHz = freqHz,
-                    velocityGain = velNorm * 0.42,
-                    decayRate = decayRate,
+                    velocityGain = velNorm * (if (isGrand) 0.38 else 0.44),
+                    isGrand = isGrand,
+                    partialCount = partialCount,
+                    phases = phases,
+                    phaseIncs = phaseIncs,
+                    partialAmps = partialAmps,
+                    partialEnvs = partialEnvs,
+                    partialDecayMults = partialDecayMults,
+                    unisonPhaseInc = unisonInc,
+                    hammerEnv = hammerLevel,
+                    hammerDecayMult = hammerDecayMult,
+                    hammerLpCoeff = hammerLpCoeff,
+                    noiseSeed = (clampedPitch * 7919 + clampedVel * 104729) xor 0x5A3C19,
                 ),
             )
         }
@@ -84,7 +166,7 @@ class PianoSynthCore(
             for (v in voices) {
                 if (v.pitch == pitch && !v.releasing) {
                     v.releasing = true
-                    v.releaseStartEnv = envelopeAt(v)
+                    v.releaseStartEnv = releaseEnvelopeAt(v)
                     v.releaseSamples = 0L
                 }
             }
@@ -96,7 +178,7 @@ class PianoSynthCore(
             for (v in voices) {
                 if (!v.releasing) {
                     v.releasing = true
-                    v.releaseStartEnv = envelopeAt(v)
+                    v.releaseStartEnv = releaseEnvelopeAt(v)
                     v.releaseSamples = 0L
                 }
             }
@@ -106,6 +188,7 @@ class PianoSynthCore(
     fun clear() {
         synchronized(lock) {
             voices.clear()
+            bodyLpState = 0.0
         }
     }
 
@@ -114,14 +197,17 @@ class PianoSynthCore(
      * Returns true if any voice was audible during this buffer.
      */
     fun render(out: ShortArray): Boolean {
-        val srRatio = 44100.0 / sampleRate.toDouble()
-        val attackSamples = (sampleRate * 0.004).coerceAtLeast(1.0)
-        val releaseTotalSamples = (sampleRate * 0.14).coerceAtLeast(1.0)
+        val attackSamples = (sampleRate * 0.0028).coerceAtLeast(1.0)
+        val releaseTotalSamples = (sampleRate * 0.16).coerceAtLeast(1.0)
+        val twoPi = 2.0 * PI
+        // Gentle soundboard warmth low-pass (~7.5 kHz) on the master bus.
+        val bodyLpCoeff = (1.0 - exp(-twoPi * 7500.0 / sampleRate)).coerceIn(0.1, 0.95)
         var anyAudible = false
 
         synchronized(lock) {
             for (i in out.indices) {
                 if (voices.isEmpty()) {
+                    bodyLpState *= 0.995
                     out[i] = 0
                     continue
                 }
@@ -129,74 +215,78 @@ class PianoSynthCore(
                 var idx = 0
                 while (idx < voices.size) {
                     val v = voices[idx]
-                    val env = envelopeAt(v, attackSamples, releaseTotalSamples)
+                    val env = releaseEnvelopeAt(v, attackSamples, releaseTotalSamples)
                     if (env <= 0.0005 && (v.releasing || v.ageSamples > sampleRate / 10)) {
                         voices.removeAt(idx)
                         continue
                     }
 
-                    val p = v.phase
-                    val currentVoice = voice
-                    var s = if (currentVoice == PianoVoice.GRAND) {
-                        // Brighter concert-grand-inspired timbre: richer upper partials + subtle unison string detune.
-                        val hDecay = exp(-v.ageSamples * v.decayRate * 1.12)
-                        val hDecayFast = exp(-v.ageSamples * v.decayRate * 2.15)
-                        val detune = 0.0016 * v.phase
-                        var g = (sin(p) * 0.56 + sin(p + detune) * 0.44)
-                        g += sin(p * 2.0) * (0.48 * hDecay)
-                        g += sin(p * 3.0) * (0.28 * hDecay * hDecay)
-                        g += sin(p * 4.0) * (0.16 * hDecayFast)
-                        g += sin(p * 5.0) * (0.09 * hDecayFast)
-                        g += sin(p * 6.0) * (0.05 * hDecayFast)
-                        // Crisper felt-hammer strike transient on the first ~14ms.
-                        if (v.ageSamples < sampleRate / 70) {
-                            val tDecay = exp(-v.ageSamples / (sampleRate * 0.0032))
-                            g += sin(p * 7.0) * 0.20 * tDecay
-                        }
-                        g * 0.86
-                    } else {
-                        // Warm felt/electric-piano additive blend (harmonics fade faster than fundamental).
-                        val hDecay = exp(-v.ageSamples * v.decayRate * 1.45)
-                        var f = sin(p) * 1.00
-                        f += sin(p * 2.0) * (0.34 * hDecay)
-                        f += sin(p * 3.0) * (0.14 * hDecay * hDecay)
-                        f += sin(p * 4.0) * (0.05 * hDecay * hDecay)
-                        // Subtle soft hammer transient on the first ~10ms.
-                        if (v.ageSamples < sampleRate / 90) {
-                            val tDecay = exp(-v.ageSamples / (sampleRate * 0.0025))
-                            f += sin(p * 5.0) * 0.12 * tDecay
-                        }
-                        f
+                    // Fundamental + continuous unison string beating
+                    val p0 = v.phases[0]
+                    val f0Env = v.partialEnvs[0]
+                    var sample = (sin(p0) * 0.62 + sin(v.unisonPhase) * 0.38) * v.partialAmps[0] * f0Env
+                    v.phases[0] = (p0 + v.phaseIncs[0]).let { if (it >= twoPi) it - twoPi else it }
+                    v.unisonPhase = (v.unisonPhase + v.unisonPhaseInc).let { if (it >= twoPi) it - twoPi else it }
+                    v.partialEnvs[0] = f0Env * v.partialDecayMults[0]
+
+                    // Upper stiff-string partials with independent per-partial decay
+                    for (k in 1 until v.partialCount) {
+                        val amp = v.partialAmps[k]
+                        if (amp <= 0.0) continue
+                        val pk = v.phases[k]
+                        val ek = v.partialEnvs[k]
+                        sample += sin(pk) * amp * ek
+                        var nextP = pk + v.phaseIncs[k]
+                        if (nextP >= twoPi) nextP -= twoPi
+                        v.phases[k] = nextP
+                        v.partialEnvs[k] = ek * v.partialDecayMults[k]
                     }
 
-                    sum += s * env * v.velocityGain
-                    v.phase = p + (v.phaseInc * srRatio)
-                    if (v.phase >= 2.0 * PI) v.phase -= 2.0 * PI
+                    // Filtered percussive hammer-strike thump during initial attack
+                    if (v.hammerEnv > 0.001) {
+                        var seed = v.noiseSeed
+                        seed = seed * 1664525 + 1013904223
+                        v.noiseSeed = seed
+                        val white = ((seed shr 16) and 0x7FFF) / 16384.0 - 1.0
+                        v.hammerLpState += v.hammerLpCoeff * (white - v.hammerLpState)
+                        sample += v.hammerLpState * v.hammerEnv
+                        v.hammerEnv *= v.hammerDecayMult
+                    }
+
+                    val gateEnv = if (v.releasing) {
+                        env / v.partialEnvs[0].coerceAtLeast(0.0001)
+                    } else {
+                        (v.ageSamples / attackSamples).coerceIn(0.0, 1.0)
+                    }
+                    sum += sample * gateEnv.coerceIn(0.0, 1.0) * v.velocityGain
+
                     v.ageSamples++
                     if (v.releasing) v.releaseSamples++
                     idx++
                 }
 
-                // Gentle soft-clipping limiter so dense chords stay warm and never harshly clip.
-                val limited = tanh(sum * 0.92)
-                out[i] = (limited * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                bodyLpState += bodyLpCoeff * (sum - bodyLpState)
+                val limited = tanh(bodyLpState * 0.94)
+                out[i] = (limited * Short.MAX_VALUE).toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
                 if (limited != 0.0) anyAudible = true
             }
         }
         return anyAudible
     }
 
-    private fun envelopeAt(
+    private fun releaseEnvelopeAt(
         v: Voice,
-        attackSamples: Double = (sampleRate * 0.004).coerceAtLeast(1.0),
-        releaseTotalSamples: Double = (sampleRate * 0.14).coerceAtLeast(1.0),
+        attackSamples: Double = (sampleRate * 0.0028).coerceAtLeast(1.0),
+        releaseTotalSamples: Double = (sampleRate * 0.16).coerceAtLeast(1.0),
     ): Double {
         val attack = (v.ageSamples / attackSamples).coerceIn(0.0, 1.0)
-        val sustain = exp(-v.ageSamples * v.decayRate)
+        val fundamental = v.partialEnvs[0]
         return if (v.releasing) {
             v.releaseStartEnv * exp(-4.8 * (v.releaseSamples / releaseTotalSamples))
         } else {
-            attack * sustain
+            attack * fundamental
         }
     }
 

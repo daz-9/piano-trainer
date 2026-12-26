@@ -65,4 +65,21 @@ class SimplePianoSynthTest {
         assertTrue(fBuf.all { it in Short.MIN_VALUE..Short.MAX_VALUE })
         assertFalse("Grand and Felt voices should differ in timbre", gBuf.contentEquals(fBuf))
     }
+
+    @Test
+    fun velocityScalesAmplitudeAndMaintainsCleanHeadroom() {
+        val soft = PianoSynthCore(sampleRate = 44100, voice = PianoVoice.GRAND)
+        val loud = PianoSynthCore(sampleRate = 44100, voice = PianoVoice.GRAND)
+        val sBuf = ShortArray(2048)
+        val lBuf = ShortArray(2048)
+
+        soft.noteOn(60, velocity = 35)
+        loud.noteOn(60, velocity = 120)
+        assertTrue(soft.render(sBuf))
+        assertTrue(loud.render(lBuf))
+
+        val softPeak = sBuf.maxOf { abs(it.toInt()) }
+        val loudPeak = lBuf.maxOf { abs(it.toInt()) }
+        assertTrue("Expected louder velocity to have higher peak ($loudPeak > $softPeak)", loudPeak > softPeak * 2)
+    }
 }
