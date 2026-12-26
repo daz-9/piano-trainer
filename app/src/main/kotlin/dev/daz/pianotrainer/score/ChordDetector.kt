@@ -70,13 +70,13 @@ object ChordDetector {
         }
 
         val pcSet = pcs.toSet()
-        // Try bass as root first so root-position chords win ties (e.g. C6 vs Am7/C).
+        // Try bass as root across all templates first so root-position chords win ties
+        // (e.g. C6 vs Am7/C, Dsus4 vs Gsus2/D).
         val orderedRoots = listOf(bassPc) + pcs.filter { it != bassPc }
-        for ((template, suffix) in CHORD_TEMPLATES) {
-            if (template.size != pcSet.size) continue
-            for (root in orderedRoots) {
-                val transposed = pcSet.map { (it - root + 12) % 12 }.toSet()
-                if (transposed == template) {
+        for (root in orderedRoots) {
+            val transposed = pcSet.map { (it - root + 12) % 12 }.toSet()
+            for ((template, suffix) in CHORD_TEMPLATES) {
+                if (template.size == pcSet.size && transposed == template) {
                     val base = "${NOTE_NAMES[root]}$suffix"
                     return if (root == bassPc) base else "$base/${NOTE_NAMES[bassPc]}"
                 }
