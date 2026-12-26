@@ -24,13 +24,13 @@ import dev.daz.pianotrainer.score.Score
 import dev.daz.pianotrainer.score.ScorePrefsRepository
 import dev.daz.pianotrainer.score.ScoreRepository
 import dev.daz.pianotrainer.score.StoredScoreEntry
+import dev.daz.pianotrainer.ui.GlobalSettingsSheet
 import dev.daz.pianotrainer.ui.MidiConnectionSheet
 import dev.daz.pianotrainer.ui.PianoTrainerTheme
 import dev.daz.pianotrainer.ui.PracticeScreen
 import dev.daz.pianotrainer.ui.ScoreLibraryScreen
 import dev.daz.pianotrainer.ui.ThemeMode
 import dev.daz.pianotrainer.ui.ThemePalette
-import dev.daz.pianotrainer.ui.ThemeSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var darkSheetMusic by remember { mutableStateOf(prefsRepository.loadDarkSheetMusic()) }
+            var minHitVelocity by remember { mutableStateOf(prefsRepository.loadMinHitVelocity()) }
 
             fun updateFolders(newState: FolderState) {
                 folderState = newState
@@ -222,6 +223,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         midiManager = midiManager,
+                        minHitVelocity = minHitVelocity,
                         darkSheetMusic = darkSheetMusic,
                         onToggleDarkSheetMusic = {
                             val next = !darkSheetMusic
@@ -230,6 +232,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onBackToLibrary = { activeScore = null },
                         onOpenMidiSheet = { showMidiSheet = true },
+                        onOpenGlobalSettings = { showThemeSheet = true },
                     )
                 }
 
@@ -241,10 +244,15 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (showThemeSheet) {
-                    ThemeSheet(
+                    GlobalSettingsSheet(
+                        minHitVelocity = minHitVelocity,
                         themeMode = themeMode,
                         themePalette = themePalette,
                         darkSheetMusic = darkSheetMusic,
+                        onMinHitVelocityChange = { next ->
+                            minHitVelocity = next
+                            prefsRepository.saveMinHitVelocity(next)
+                        },
                         onThemeModeChange = { next ->
                             themeMode = next
                             prefsRepository.saveThemeMode(next.name)

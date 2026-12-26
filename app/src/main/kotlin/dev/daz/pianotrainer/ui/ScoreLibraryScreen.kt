@@ -167,7 +167,7 @@ fun ScoreLibraryScreen(
                         shape = RoundedCornerShape(22.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     ) {
-                        Text("Theme")
+                        Text("Settings")
                     }
 
                     OutlinedButton(

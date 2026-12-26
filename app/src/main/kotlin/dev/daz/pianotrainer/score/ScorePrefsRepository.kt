@@ -61,6 +61,12 @@ class ScorePrefsRepository(context: Context) {
         prefs.edit().putString("global:piano_voice", voiceName).apply()
     }
 
+    fun loadMinHitVelocity(): Int = prefs.getInt("global:min_hit_velocity", 1).coerceIn(1, 64)
+
+    fun saveMinHitVelocity(minVelocity: Int) {
+        prefs.edit().putInt("global:min_hit_velocity", minVelocity.coerceIn(1, 64)).apply()
+    }
+
     fun loadThemeMode(): String = prefs.getString("global:theme_mode", "DARK") ?: "DARK"
 
     fun saveThemeMode(modeName: String) {

@@ -472,6 +472,7 @@ internal fun QuickPracticeSettingsDialog(
     onToggleAutoFingering: () -> Unit,
     onStartLoopSelection: () -> Unit,
     onResetToBeginning: () -> Unit,
+    onOpenGlobalSettings: () -> Unit,
     onOpenFullTools: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -559,6 +560,14 @@ internal fun QuickPracticeSettingsDialog(
                         },
                     ) {
                         Text(if (hasActiveLoop) "Edit Loop" else "Repeat Bars")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenGlobalSettings()
+                        },
+                    ) {
+                        Text("Settings")
                     }
                     OutlinedButton(
                         onClick = {

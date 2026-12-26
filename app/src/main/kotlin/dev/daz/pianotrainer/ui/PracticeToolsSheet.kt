@@ -45,6 +45,7 @@ fun PracticeToolsSheet(
     onOpenTracks: () -> Unit,
     onOpenInsights: () -> Unit,
     onOpenTakes: () -> Unit,
+    onOpenGlobalSettings: () -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -174,6 +175,14 @@ fun PracticeToolsSheet(
                     onClick = {
                         onDismiss()
                         onOpenTakes()
+                    },
+                )
+                ToolRow(
+                    title = "Global Settings",
+                    subtitle = "Minimum hit velocity cutoff, themes, and sheet appearance",
+                    onClick = {
+                        onDismiss()
+                        onOpenGlobalSettings()
                     },
                 )
                 ToolRow(

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,10 +62,13 @@ fun PracticeScreen(
     onRenameScore: (String) -> Unit = {},
     darkSheetMusic: Boolean = false,
     onToggleDarkSheetMusic: () -> Unit = {},
+    minHitVelocity: Int = 1,
     midiManager: MidiConnectionManager,
     onBackToLibrary: () -> Unit,
     onOpenMidiSheet: () -> Unit,
+    onOpenGlobalSettings: () -> Unit = {},
 ) {
+    val currentMinHitVelocity by rememberUpdatedState(minHitVelocity)
     val connectedDevice by midiManager.connectedDevice.collectAsState()
     val canSendMidi by midiManager.canSendMidi.collectAsState()
     val activeNotes by midiManager.activeNotes.collectAsState()
@@ -213,14 +217,16 @@ fun PracticeScreen(
 
         midiManager.events.collect { event ->
             recorder.record(event)
+            val isBelowCutoff = event is MidiEvent.NoteOn && event.velocity < currentMinHitVelocity
             val before = engine.snapshot()
-            val after = when (event) {
-                is MidiEvent.NoteOn -> engine.onNoteOn(event.note)
-                is MidiEvent.NoteOff -> engine.onNoteOff(event.note)
+            val after = when {
+                isBelowCutoff -> before
+                event is MidiEvent.NoteOn -> engine.onNoteOn(event.note)
+                event is MidiEvent.NoteOff -> engine.onNoteOff(event.note)
                 else -> before
             }
 
-            if (event is MidiEvent.NoteOn) {
+            if (event is MidiEvent.NoteOn && !isBelowCutoff) {
                 if (tempoMode && isTempoPlaying && expectedStepAtMs > 0L && event.note in before.expectedPitches) {
                     if (rhythmTracker.recordHit(System.currentTimeMillis(), expectedStepAtMs)) {
                         rhythmSummary = rhythmTracker.summary()
@@ -563,6 +569,7 @@ fun PracticeScreen(
                 engine.reset()
                 snapshot = engine.snapshot()
             },
+            onOpenGlobalSettings = onOpenGlobalSettings,
             onOpenFullTools = { showToolsSheet = true },
             onDismiss = { showQuickSettings = false },
         )
@@ -605,6 +612,7 @@ fun PracticeScreen(
                 }
                 showRecordingsSheet = true
             },
+            onOpenGlobalSettings = onOpenGlobalSettings,
             onReset = {
                 engine.reset()
                 snapshot = engine.snapshot()
